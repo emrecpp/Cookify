@@ -1,10 +1,12 @@
 import {KeyboardEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState} from "react";
-import {ShieldAlert} from "lucide-react";
+import {LogOut, ShieldAlert} from "lucide-react";
 import {useSpec} from "../context";
-import {tokenInfo} from "../request";
-import {loginOperation, relogin} from "../session";
+import {pageLocation} from "../page";
+import {tokenInfo, tokenNames} from "../request";
+import {loginOperation, relogin, signOut} from "../session";
 import {actions, apiStore, notify, SavedToken, sessionStore, setTokenSiteAccess} from "../state";
 import {createStore, useStore} from "../store";
+import {OAuthLogin} from "./OAuthLogin";
 import {methodLabel} from "./Sidebar";
 
 interface DialogState {
@@ -72,8 +74,6 @@ export function useTokenGroups() {
     return {token, tabs, preferred, tokensOf};
 }
 
-const QUICK_LIMIT = 6;
-
 /** Any page can look like Swagger UI: saved tokens stay hidden until the user allows the site. */
 function TokenConsent({className}: { className: string }) {
     const hidden = useStore(sessionStore, (s) => s.hiddenTokens);
@@ -82,17 +82,17 @@ function TokenConsent({className}: { className: string }) {
     };
     return (
         <div className={`${className} cf-token-consent`}>
-            <span>{hidden} saved token{hidden === 1 ? " is" : "s are"} hidden on <b>{location.host}</b>. Show them only if you trust this site.</span>
+            <span>{hidden} saved token{hidden === 1 ? " is" : "s are"} hidden on <b>{pageLocation().host}</b>. Show them only if you trust this site.</span>
             <button className="cf-btn" onClick={allow}>Show on this site</button>
         </div>
     );
 }
 
 /**
- * Shown above a 401/403 response: the tokens of the current product as one-click buttons that apply the
- * token and re-send the request. "Show all" opens the full token dialog.
+ * Shown across the endpoint view after a 401/403 response: the tokens of the current product as one-click
+ * buttons that apply the token and re-send the request. "Other token" opens the full token dialog.
  */
-export function AuthQuickPick({reason, onRetry}: { reason: string; onRetry: (token: string) => void }) {
+export function AuthQuickPick({reason, busy, onRetry}: { reason: string; busy: boolean; onRetry: (token: string) => void }) {
     const {spec} = useSpec();
     const login = useStore(apiStore, (s) => s.login);
     const {token, tabs, preferred, tokensOf} = useTokenGroups();
@@ -115,21 +115,22 @@ export function AuthQuickPick({reason, onRetry}: { reason: string; onRetry: (tok
                 <ShieldAlert size={15} className="cf-authpick-icon"/>
                 <b>Authorization required</b>
                 <span className="cf-authpick-reason" title={reason}>{reason}</span>
+                {items.length > 0 && <span className="cf-authpick-help">Pick a token to send the request again.</span>}
                 <span className="cf-flex"/>
                 {loginOp && (
-                    <button className="cf-btn" disabled={relogging} title={`Run ${loginOp.method.toUpperCase()} ${loginOp.path} again and re-send`} onClick={async () => {
+                    <button className="cf-btn" disabled={relogging || busy} title={`Run ${loginOp.method.toUpperCase()} ${loginOp.path} again and re-send`} onClick={async () => {
                         setRelogging(true);
                         const fresh = await relogin(spec);
                         setRelogging(false);
                         if (fresh) onRetry(fresh);
                     }}>{relogging ? "Signing in…" : "Re-login & retry"}</button>
                 )}
-                <button className="cf-btn" onClick={() => openAuthDialog({reason, retry: onRetry, product: current})}>Show all…</button>
+                <button className="cf-btn" onClick={() => openAuthDialog({reason, retry: onRetry, product: current})}>Other token…</button>
             </div>
             {products.length > 1 && (
-                <div className="cf-authpick-products">
+                <div className="cf-authpick-tabs" role="tablist" aria-label="Projects">
                     {products.map((t) => (
-                        <button key={t.id} className={t.id === current ? "is-on" : ""} onClick={() => setTab(t.id)}>
+                        <button key={t.id} role="tab" aria-selected={t.id === current} className={`cf-panel-tab ${t.id === current ? "is-active" : ""}`} onClick={() => setTab(t.id)}>
                             {t.label}<span className="cf-modal-tab-count">{t.count}</span>
                         </button>
                     ))}
@@ -137,30 +138,26 @@ export function AuthQuickPick({reason, onRetry}: { reason: string; onRetry: (tok
             )}
             {items.length > 0 ? (
                 <div className="cf-authpick-list">
-                    {items.slice(0, QUICK_LIMIT).map((t, i) => {
+                    {items.map((t, i) => {
                         const active = t.bearerToken.trim() === token;
+                        const who = tokenNames(t.info.name, t.alias).owner;
                         return (
-                            <button key={`${t.alias}-${i}`} className={`cf-authpick-token is-${t.info.state} ${active ? "is-active" : ""}`}
+                            <button key={`${t.alias}-${i}`} className={`cf-authpick-token is-${t.info.state} ${active ? "is-active" : ""}`} disabled={busy}
                                     title={`Use ${t.alias}${t.info.name !== t.alias ? ` (${t.info.name})` : ""} and re-send`}
                                     onClick={() => use(t.bearerToken, t.alias)}>
-                                <span className="cf-token-state"/>
-                                <span className="cf-authpick-alias">{t.alias}</span>
-                                {t.info.name !== t.alias && <span className="cf-authpick-who">{t.info.name}</span>}
-                                <span className="cf-flex"/>
-                                <span className="cf-authpick-exp">{active ? "current" : t.info.expiry ?? ""}</span>
+                                <span className="cf-authpick-alias">{t.alias}{active && <span className="cf-authpick-current">current</span>}</span>
+                                <span className="cf-authpick-detail">
+                                    {who && <span className="cf-authpick-who">{who}</span>}
+                                    {(t.info.expiry || !who) && <span className="cf-authpick-exp">{t.info.expiry ?? "no expiry"}</span>}
+                                </span>
                             </button>
                         );
                     })}
-                    {items.length > QUICK_LIMIT && (
-                        <button className="cf-authpick-token is-more" onClick={() => openAuthDialog({reason, retry: onRetry, product: current})}>
-                            +{items.length - QUICK_LIMIT} more…
-                        </button>
-                    )}
                 </div>
             ) : hidden > 0 ? (
                 <TokenConsent className="cf-authpick-empty"/>
             ) : (
-                <div className="cf-authpick-empty">No tokens saved in Cookify. Use "Show all…" to paste one or open the login endpoint.</div>
+                <div className="cf-authpick-empty">No tokens saved in Cookify. Use "Other token…" to paste one or open the login endpoint.</div>
             )}
         </div>
     );
@@ -179,6 +176,7 @@ export function AuthDialog() {
 function DialogBody({reason, retry, product}: { reason?: string; retry?: (token: string) => void; product?: string }) {
     const {spec} = useSpec();
     const login = useStore(apiStore, (s) => s.login);
+    const autoRelogin = useStore(apiStore, (s) => s.autoRelogin);
     const [relogging, setRelogging] = useState(false);
     const {token, tabs, preferred, tokensOf} = useTokenGroups();
     const hidden = useStore(sessionStore, (s) => s.hiddenTokens);
@@ -216,6 +214,8 @@ function DialogBody({reason, retry, product}: { reason?: string; retry?: (token:
             if (e.key === "Escape") closeAuthDialog();
             return;
         }
+        // Enter on another button (Log out, Apply…) presses that button
+        if (e.key === "Enter" && (e.target as HTMLElement).closest("button:not(.cf-token-row)")) return;
         const index = tabs.findIndex((t) => t.id === tab);
         if (e.key === "Escape") closeAuthDialog();
         else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
@@ -249,6 +249,10 @@ function DialogBody({reason, retry, product}: { reason?: string; retry?: (token:
                         <div className="cf-relogin">
                             <span>Sign in again as <b>{login.label ?? "the last user"}</b> via <code>{op.method.toUpperCase()} {op.path}</code></span>
                             <span className="cf-flex"/>
+                            <label className="cf-check" title="Replays the remembered login request when the token expires or is rejected">
+                                <input type="checkbox" checked={autoRelogin} onChange={(e) => actions.setAutoRelogin(e.target.checked)}/>
+                                Automatically
+                            </label>
                             <button className="cf-btn is-primary" disabled={relogging} onClick={async () => {
                                 setRelogging(true);
                                 const fresh = await relogin(spec);
@@ -313,6 +317,7 @@ function DialogBody({reason, retry, product}: { reason?: string; retry?: (token:
                         {retry ? "Apply & retry" : "Apply"}
                     </button>
                 </div>
+                <OAuthLogin onLogin={choose}/>
                 {loginOps.length > 0 && (
                     <div className="cf-modal-login">
                         <span className="cf-muted">Log in:</span>
@@ -328,7 +333,7 @@ function DialogBody({reason, retry, product}: { reason?: string; retry?: (token:
                 )}
                 {access === "site" && (
                     <div className="cf-modal-login">
-                        <span className="cf-muted">Saved tokens are shown on {location.host}.</span>
+                        <span className="cf-muted">Saved tokens are shown on {pageLocation().host}.</span>
                         <button className="cf-text-btn" onClick={() => void setTokenSiteAccess(false)}>Hide them on this site</button>
                     </div>
                 )}
@@ -337,6 +342,14 @@ function DialogBody({reason, retry, product}: { reason?: string; retry?: (token:
                     <span><kbd>↑</kbd><kbd>↓</kbd> token</span>
                     <span><kbd>Enter</kbd> {retry ? "use & retry" : "use"}</span>
                     <span><kbd>Esc</kbd> close</span>
+                    {token && (
+                        <button className="cf-btn is-danger" title="Clear the token and forget the remembered login" onClick={() => {
+                            closeAuthDialog();
+                            signOut();
+                        }}>
+                            <LogOut size={13}/> Log out
+                        </button>
+                    )}
                 </div>
             </div>
         </div>

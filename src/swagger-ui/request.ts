@@ -9,6 +9,7 @@ import {
     Schema,
     unwrapNullable,
 } from "./openapi";
+import {pageLocation} from "./page";
 import {fromBase64, proxyFetch, ProxyRequest, TEXTUAL_TYPE, toFormParts} from "@/lib/proxy";
 import {isObject} from "@/lib/values";
 import {Draft, SentResponse} from "./state";
@@ -99,10 +100,13 @@ function stripBearer(token: string) {
     return token.replace(/^bearer\s+/i, "");
 }
 
+/** Whether requests of `op` carry the token: when it is secured, or when the API doesn't describe its security at all. */
+export function sendsToken(spec: ParsedSpec, op: Operation): boolean {
+    return op.secured || Object.keys(spec.securitySchemes).length === 0;
+}
+
 function applyAuth(spec: ParsedSpec, op: Operation, token: string, headers: Record<string, string>, query: URLSearchParams) {
-    if (!token) return;
-    const schemeNames = Object.keys(spec.securitySchemes);
-    if (schemeNames.length && !op.secured) return;
+    if (!token || !sendsToken(spec, op)) return;
     const name = op.securitySchemes.find((n) => spec.securitySchemes[n]) ?? op.securitySchemes[0];
     const scheme = name ? spec.securitySchemes[name] : undefined;
     const type = String(scheme?.type ?? "").toLowerCase();
@@ -472,6 +476,15 @@ export function tokenInfo(token: string, label?: string): { name: string; state:
     return {name, state: left <= 0 ? "expired" : left < 5 * 60_000 ? "expiring" : "ok", expiry};
 }
 
+/** Labels Cookify gives itself ("Custom" for a pasted token, "Cookify" from the popup): no aliases. */
+const GENERIC_LABELS = new Set(["Custom", "Cookify"]);
+
+/** A token's alias and who it belongs to, each only when it says something the other doesn't. */
+export function tokenNames(name: string, label?: string): { alias: string; owner?: string } {
+    if (!label || GENERIC_LABELS.has(label)) return {alias: name};
+    return label.toLowerCase().includes(name.toLowerCase()) ? {alias: label} : {alias: label, owner: name};
+}
+
 const AUTH_MESSAGE = /not authenticated|unauthori[sz]ed|authentication (required|failed)|invalid (token|credentials)|token (is )?(expired|invalid|missing)|could not validate credentials|signature has expired|missing (authorization|bearer)|jwt|forbidden/i;
 
 /** Detects responses that most likely failed because of missing or invalid credentials. */
@@ -495,7 +508,7 @@ export function authProblem(status: number, bodyText?: string): string | null {
 export async function oauthPasswordLogin(tokenUrl: string, username: string, password: string, scopes = ""): Promise<string> {
     const body = new URLSearchParams({grant_type: "password", username, password});
     if (scopes) body.set("scope", scopes);
-    const url = new URL(tokenUrl, location.href).href;
+    const url = new URL(tokenUrl, pageLocation().href).href;
     const res = await sendRequest("__oauth__", {
         method: "POST",
         url,

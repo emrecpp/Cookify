@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
-import {documentedResponse, enumChoices, fieldHint, formFields, parseSpec, rawSchemaAtPath, resolvePointer, sampleFromSchema, schemaAtPath, schemaHasHints, schemaLookups, typeLabel, valueProblem} from "./openapi";
-import {buildRequest, defaultDraft, findTokenInResponse, toCurl} from "./request";
+import {documentedResponse, enumChoices, fieldHint, formFields, mainResponse, parseSpec, rawSchemaAtPath, resolvePointer, sampleFromSchema, schemaAtPath, schemaHasHints, schemaLookups, typeLabel, valueProblem} from "./openapi";
+import {buildRequest, defaultDraft, findTokenInResponse, sendsToken, toCurl} from "./request";
 
 const spec = {
     openapi: "3.1.0",
@@ -266,5 +266,34 @@ describe("values that do not fit their schema", () => {
         expect(valueProblem(spec, undefined, 4)).toBeNull();
         expect(valueProblem(spec, {}, 4)).toBeNull();
         expect(valueProblem(spec, {anyOf: [{type: "string"}, {}]}, 4)).toBeNull();
+    });
+});
+
+describe("mainResponse", () => {
+    const schema = {type: "object"};
+    const first = (...responses: { status: string; schema?: object }[]) => mainResponse(responses).status;
+
+    it("is the successful response, else the first one", () => {
+        expect(first({status: "404", schema}, {status: "201", schema}, {status: "422", schema})).toBe("201");
+        expect(first({status: "default", schema})).toBe("default");
+        expect(first({status: "404", schema}, {status: "422", schema})).toBe("404");
+    });
+
+    it("prefers a successful response with a body", () => {
+        expect(first({status: "202"}, {status: "200", schema})).toBe("200");
+        expect(first({status: "204"}, {status: "422", schema})).toBe("204");
+    });
+});
+
+describe("sendsToken", () => {
+    const parsed = (security: object, components: object) =>
+        parseSpec({openapi: "3.1.0", info: {title: "t", version: "1"}, components, paths: {"/a": {get: {responses: {}, ...security}}}}, "http://localhost/docs");
+    const schemes = {securitySchemes: {bearer: {type: "http", scheme: "bearer"}}};
+
+    it("is for secured endpoints, and for all of an API that doesn't describe its security", () => {
+        const check = (spec: ReturnType<typeof parseSpec>) => sendsToken(spec, spec.operations[0]);
+        expect(check(parsed({security: [{bearer: []}]}, schemes))).toBe(true);
+        expect(check(parsed({}, schemes))).toBe(false);
+        expect(check(parsed({}, {}))).toBe(true);
     });
 });

@@ -24,8 +24,9 @@ export function ProjectAvatar({
 
     return (
         <div
-            className={`rounded-sm flex items-center justify-center text-white ${sizeClasses[size]} ${className ?? ""}`}
-            style={{background: gradient.gradient}}
+            className={`rounded-sm flex items-center justify-center text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.7)] ${sizeClasses[size]} ${className ?? ""}`}
+            // darkened: white initials are hard to read on the light greens and yellows
+            style={{background: `linear-gradient(rgb(0 0 0 / 0.35), rgb(0 0 0 / 0.35)), ${gradient.gradient}`}}
             title={projectName}
             {...props}
         >

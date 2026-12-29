@@ -1,4 +1,5 @@
 // OpenAPI (3.x and Swagger 2.0) parsing helpers used by the Cookify Swagger UI.
+import {pageLocation} from "./page";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Schema = Record<string, any>;
@@ -35,6 +36,12 @@ export interface ResponseInfo {
     contentType?: string;
     schema?: Schema;
     example?: unknown;
+}
+
+/** The documented response to show first: a successful one, best with a body, else the first one. */
+export function mainResponse(responses: ResponseInfo[]): ResponseInfo {
+    const successful = responses.filter((r) => r.status.startsWith("2"));
+    return successful.find((r) => r.schema) ?? successful[0] ?? responses[0];
 }
 
 export interface Operation {
@@ -598,7 +605,7 @@ function resolveServers(raw: Schema, specUrl: string): string[] {
         try {
             return new URL(specUrl);
         } catch {
-            return new URL(location.href);
+            return new URL(pageLocation().href);
         }
     })();
     const out: string[] = [];

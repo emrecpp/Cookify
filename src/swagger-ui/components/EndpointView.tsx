@@ -1,4 +1,4 @@
-import {ChevronRight, Lock, LockOpen} from "lucide-react";
+import {Star} from "lucide-react";
 import {KeyboardEvent, ReactNode, useEffect, useMemo, useRef, useState} from "react";
 import {useSpec} from "../context";
 import {
@@ -9,14 +9,13 @@ import {
     Operation,
     Parameter,
     primaryType,
-    ResponseInfo,
-    sampleFromSchema,
     schemaHasHints,
     schemaLookups,
     unwrapNullable,
 } from "../openapi";
-import {authProblem, buildRequest, cancelRequest, defaultDraft, exampleBody, removedFields, sendRequest, stringifyValue, tokenInfo, ValidationIssue, validationIssues} from "../request";
+import {authProblem, buildRequest, cancelRequest, defaultDraft, exampleBody, removedFields, sendRequest, sendsToken, stringifyValue, tokenInfo, ValidationIssue, validationIssues} from "../request";
 import {relogin} from "../session";
+import {formatJson} from "../pretty";
 import {SNIPPETS} from "../snippets";
 import {actions, apiStore, Draft, notify, onSendRequest, prefsStore, sessionStore, updatePrefs} from "../state";
 import {clamp, trackDrag} from "./Splitter";
@@ -25,12 +24,13 @@ import {copyText} from "../clipboard";
 import {askText} from "./Dialogs";
 import {JsonCode} from "./JsonCode";
 import {Markdown} from "./Markdown";
-import {ResponseView, statusClass} from "./ResponseView";
+import {ResponseView} from "./ResponseView";
 import {SchemaView} from "./SchemaView";
 import {WaitingResponse} from "./SnakeLoader";
 import {methodLabel} from "./Sidebar";
-import {openAuthDialog} from "./AuthDialog";
-import {openDropdown} from "./Menu";
+import {AuthQuickPick} from "./AuthDialog";
+import {DocumentedResponses} from "./DocumentedResponses";
+import {toggleDropdown} from "./Menu";
 import {TypeHint} from "./TypeInfo";
 import {numberError, ValueInput} from "./ValueInput";
 
@@ -169,43 +169,14 @@ function UrlPreview({baseUrl, op, draft, url}: { baseUrl: string; op: Operation;
     );
 }
 
-function ResponseDoc({response}: { response: ResponseInfo }) {
-    const {spec} = useSpec();
-    const [open, setOpen] = useState(false);
-    const [mode, setMode] = useState<"example" | "schema">("example");
-    const code = Number(response.status);
-    const tone = Number.isNaN(code) ? "is-info" : statusClass(code);
-    const example = useMemo(() => {
-        if (!open || !response.schema) return "";
-        const value = response.example !== undefined ? response.example : sampleFromSchema(spec.raw, response.schema);
-        return JSON.stringify(value, null, 2);
-    }, [open, response, spec.raw]);
-    const schema = useMemo(() => schemaLookups(spec.raw, response.schema), [response.schema, spec.raw]);
-    return (
-        <div className={`cf-doc ${open ? "is-open" : ""}`}>
-            <button className="cf-doc-head" onClick={() => setOpen(!open)} disabled={!response.schema}>
-                {response.schema ? <ChevronRight size={12} className={`cf-chevron ${open ? "is-open" : ""}`}/> : <span className="cf-chevron-space"/>}
-                <span className={`cf-status ${tone}`}>{response.status}</span>
-                <span className={`cf-doc-desc ${tone}`}>{response.description}</span>
-                {response.schema && <TypeHint spec={spec.raw} schema={response.schema} className="cf-doc-type"/>}
-            </button>
-            {open && response.schema && (
-                <div className="cf-doc-body">
-                    <div className="cf-seg">
-                        <button className={mode === "example" ? "is-on" : ""} onClick={() => setMode("example")}>Example</button>
-                        <button className={mode === "schema" ? "is-on" : ""} onClick={() => setMode("schema")}>Schema</button>
-                    </div>
-                    {mode === "example" ? <JsonCode value={example} readOnly fill schema={schema}/> : <SchemaView spec={spec.raw} schema={response.schema}/>}
-                </div>
-            )}
-        </div>
-    );
-}
-
-function SendButton({loading, onSend, onCancel, large}: { loading: boolean; onSend: () => void; onCancel: () => void; large?: boolean }) {
-    return loading
+/**
+ * Send; Cancel while a request runs. Disabled right after sending, so a double click neither sends twice nor cancels:
+ * with aria-disabled, since a disabled button loses the focus and Ctrl+Enter would stop working after a click on it.
+ */
+function SendButton({loading, cooling, onSend, onCancel, large}: { loading: boolean; cooling: boolean; onSend: () => void; onCancel: () => void; large?: boolean }) {
+    return loading && !cooling
         ? <button className={`cf-btn cf-send is-danger ${large ? "is-lg" : ""}`} onClick={onCancel}>Cancel</button>
-        : <button className={`cf-btn cf-send is-primary ${large ? "is-lg" : ""}`} onClick={onSend} title="Send (Ctrl+Enter)">Send</button>;
+        : <button className={`cf-btn cf-send is-primary ${large ? "is-lg" : ""}`} aria-disabled={cooling} onClick={onSend} title="Send (Ctrl+Enter)">Send</button>;
 }
 
 const PARAM_LOCATIONS = new Set(["query", "path", "header", "cookie"]);
@@ -244,6 +215,9 @@ export function EndpointView({op}: { op: Operation }) {
     const files = useStore(sessionStore, (s) => s.files[op.key]);
     const response = useStore(sessionStore, (s) => s.responses[op.key]);
     const loading = useStore(sessionStore, (s) => !!s.loading[op.key]);
+    const cooling = useStore(sessionStore, (s) => !!s.cooldown[op.key]);
+    /** Why the last request was refused, when another token could help. */
+    const authReason = useMemo(() => response ? authProblem(response.status, response.bodyText) : null, [response]);
 
     const draft = useMemo(() => storedDraft ?? defaultDraft(spec, op, apiStore.get().paramMemory), [storedDraft, spec, op]);
     const [showSchema, setShowSchema] = useState(false);
@@ -258,9 +232,6 @@ export function EndpointView({op}: { op: Operation }) {
         setResponseTab(response || loading ? "response" : "docs");
     }, [response, loading]);
 
-    const tokenLabel = useStore(apiStore, (s) => s.tokenLabel);
-    const tokenExpired = !!token && tokenInfo(token).state === "expired";
-    const tokenWho = token ? tokenInfo(token, tokenLabel).name : "";
     const templates = useStore(apiStore, (s) => s.templates[op.key]);
 
     // 422 validation errors mapped back to the inputs that caused them
@@ -308,7 +279,7 @@ export function EndpointView({op}: { op: Operation }) {
     }, [response, loading, fieldErrors]);
 
     const send = async (tokenOverride?: string, attempt = 0) => {
-        if (loading && attempt === 0) return;
+        if ((loading || cooling) && attempt === 0) return;
         actions.pinTab(op.key);
         let request = tokenOverride !== undefined ? buildRequest(spec, op, draft, {baseUrl, token: tokenOverride, files}) : built;
         if (request.missing.length) {
@@ -333,6 +304,7 @@ export function EndpointView({op}: { op: Operation }) {
         }
         sent.current = true;
         actions.setLoading(op.key, true);
+        actions.startCooldown(op.key);
         const state = apiStore.get();
         const canRelogin = op.secured && !!state.login && state.autoRelogin && state.login.opKey !== op.key;
         // expired (or missing) token and a remembered login: sign in again first
@@ -378,7 +350,7 @@ export function EndpointView({op}: { op: Operation }) {
 
     const formatBody = () => {
         try {
-            update({body: JSON.stringify(JSON.parse(draft.body ?? ""), null, 2)});
+            update({body: formatJson(draft.body ?? "")});
         } catch (error) {
             notify(`Invalid JSON: ${(error as Error).message}`, "err");
         }
@@ -434,8 +406,8 @@ export function EndpointView({op}: { op: Operation }) {
                      }}>
                     <UrlPreview baseUrl={baseUrl} op={op} draft={draft} url={built.url}/>
                 </div>
-                <SendButton loading={loading} onSend={() => void send()} onCancel={() => cancelRequest(op.key)} large/>
-                <button className="cf-btn cf-more" title="More actions" onClick={(e) => openDropdown([
+                <SendButton loading={loading} cooling={cooling} onSend={() => void send()} onCancel={() => cancelRequest(op.key)} large/>
+                <button className="cf-btn cf-more" title="More actions" onClick={(e) => toggleDropdown([
                     {label: "Copy URL", onSelect: () => void copyText(built.url).then((ok) => ok && notify("URL copied", "ok"))},
                     {label: "Copy path", onSelect: () => void copyText(op.path).then((ok) => ok && notify("Path copied", "ok"))},
                     ...SNIPPETS.map((snippet, i) => ({
@@ -454,18 +426,9 @@ export function EndpointView({op}: { op: Operation }) {
                     <span className="cf-info-title">{op.summary || op.path}</span>
                     {op.deprecated && <span className="cf-flag is-warn">deprecated</span>}
                     <span className="cf-flex"/>
-                    {op.secured && (
-                        <button
-                            className={`cf-flag cf-auth-flag ${!token ? "is-warn" : tokenExpired ? "is-err" : "is-ok"}`}
-                            title={token ? `Sent with the token of ${tokenWho}${tokenLabel && tokenLabel !== tokenWho ? ` (${tokenLabel})` : ""}. Click to switch.` : "Click to choose a token"}
-                            onClick={() => openAuthDialog()}
-                        >
-                            {token ? <Lock size={12} strokeWidth={2.25}/> : <LockOpen size={12} strokeWidth={2.25}/>}
-                            {!token ? "requires token" : tokenExpired ? <>token expired · <b>{tokenWho}</b></> : <>authorized as <b>{tokenWho}</b></>}
-                        </button>
-                    )}
-                    <button className={`cf-text-btn ${favorite ? "is-fav" : ""}`} onClick={() => actions.toggleFavorite(op.key)}>
-                        {favorite ? "★ Favorite" : "☆ Add to favorites"}
+                    <button className={`cf-text-btn cf-fav-btn ${favorite ? "is-fav" : ""}`} onClick={() => actions.toggleFavorite(op.key)}>
+                        <Star size={13} fill={favorite ? "currentColor" : "none"}/>
+                        {favorite ? "Favorite" : "Add to favorites"}
                     </button>
                 </div>
                 {description && (
@@ -488,12 +451,14 @@ export function EndpointView({op}: { op: Operation }) {
                 )}
             </div>
 
+            {authReason && <AuthQuickPick reason={authReason} busy={loading || cooling} onRetry={(t) => void send(t, 1)}/>}
+
             <div className="cf-ep-body" ref={bodyRef} style={splitColumns(splitRatio) as React.CSSProperties}>
                 <div className="cf-panel">
                     <div className="cf-panel-head">
                         <span className="cf-panel-title">Request</span>
                         <span className="cf-flex"/>
-                        <button className="cf-text-btn" title="Saved sets of inputs for this endpoint" onClick={(e) => openDropdown([
+                        <button className="cf-text-btn" title="Saved sets of inputs for this endpoint" onClick={(e) => toggleDropdown([
                             ...(templates ?? []).map((t) => ({label: t.name, hint: "apply", onSelect: () => actions.applyTemplate(op.key, t.name)})),
                             {label: "Save current inputs as template…", separator: !!templates?.length, onSelect: () => void saveTemplate()},
                             ...(templates ?? []).map((t, i) => ({
@@ -592,7 +557,7 @@ export function EndpointView({op}: { op: Operation }) {
                                     </span>
                                 )}
                                 <span className="cf-send-hint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>
-                                <SendButton loading={loading} onSend={() => void send()} onCancel={() => cancelRequest(op.key)}/>
+                                <SendButton loading={loading} cooling={cooling} onSend={() => void send()} onCancel={() => cancelRequest(op.key)}/>
                             </div>
                         )}
 
@@ -614,7 +579,7 @@ export function EndpointView({op}: { op: Operation }) {
                                     ))}
                                 </div>
                             ) : (
-                                <div className="cf-placeholder">None{token && op.secured ? ". The Authorization header is added automatically." : "."}</div>
+                                <div className="cf-placeholder">None{token && sendsToken(spec, op) ? ". The Authorization header is added automatically." : "."}</div>
                             )}
                         </Section>
 
@@ -639,15 +604,15 @@ export function EndpointView({op}: { op: Operation }) {
                             Documented ({op.responses.length})
                         </button>
                     </div>
-                    <div className={`cf-panel-scroll ${responseTab === "response" && (response || loading) ? "is-fixed" : ""}`}>
+                    <div className={`cf-panel-scroll ${(responseTab === "docs" ? op.responses.length : response || loading) ? "is-fixed" : ""}`}>
                         {responseTab === "response" && (
-                            response ? <ResponseView opKey={op.key} response={response} responses={op.responses} loading={loading} onRetry={(t) => void send(t, 1)}/>
+                            response ? <ResponseView opKey={op.key} response={response} responses={op.responses} loading={loading}/>
                                 : loading ? <WaitingResponse/>
                                     : <div className="cf-placeholder is-row">No response yet. Press Send or Ctrl+Enter.</div>
                         )}
                         {responseTab === "docs" && (
                             op.responses.length
-                                ? <div className="cf-docs">{op.responses.map((r) => <ResponseDoc key={r.status} response={r}/>)}</div>
+                                ? <DocumentedResponses responses={op.responses}/>
                                 : <div className="cf-placeholder is-row">No documented responses.</div>
                         )}
                     </div>

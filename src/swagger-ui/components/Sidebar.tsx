@@ -1,4 +1,4 @@
-import {ArrowUpToLine, ChevronRight, Play} from "lucide-react";
+import {ArrowUpToLine, ChevronRight, Play, Star} from "lucide-react";
 import {memo, ReactNode, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from "react";
 import {HttpMethod, Operation, ParsedSpec} from "../openapi";
 import {actions, apiStore, notify, prefsStore, requestSend, sessionStore, updatePrefs} from "../state";
@@ -12,6 +12,8 @@ import {statusClass} from "./ResponseView";
 
 const METHOD_FILTERS: HttpMethod[] = ["get", "post", "put", "patch", "delete"];
 const RECENT_LIMIT = 8;
+/** How long endpoints blink after a click on "API changed" (see cf-blink in styles.css). */
+const BLINK_MS = 1500;
 
 type GroupKind = "fav" | "recent" | "changes" | "tag";
 
@@ -49,6 +51,7 @@ interface ItemProps {
     draggableFav: boolean;
     showSummary: boolean;
     badge?: "new" | "changed";
+    blinking: boolean;
     pattern: RegExp | null;
     onOpen: (key: string, pin: boolean) => void;
     onDragStart: (key: string) => void;
@@ -58,15 +61,16 @@ interface ItemProps {
 }
 
 const EndpointItem = memo(function EndpointItem(props: ItemProps) {
-    const {op, rowId, selected, cursor, favorite, draggableFav, showSummary, badge, pattern, onOpen, onDragStart, onDropOn, onMenu, kind} = props;
+    const {op, rowId, selected, cursor, favorite, draggableFav, showSummary, badge, blinking, pattern, onOpen, onDragStart, onDropOn, onMenu, kind} = props;
     const status = useStore(sessionStore, (s) => s.responses[op.key]?.status);
     const loading = useStore(sessionStore, (s) => !!s.loading[op.key]);
+    const cooling = useStore(sessionStore, (s) => !!s.cooldown[op.key]);
     const label = showSummary && op.summary
         ? <span className="cf-item-name">{highlight(op.summary, pattern)}</span>
         : <span className="cf-item-path"><PathText path={op.path} pattern={pattern}/></span>;
     return (
         <div
-            className={`cf-item ${selected ? "is-selected" : ""} ${cursor ? "is-cursor" : ""} ${op.deprecated ? "is-deprecated" : ""}`}
+            className={`cf-item ${selected ? "is-selected" : ""} ${cursor ? "is-cursor" : ""} ${op.deprecated ? "is-deprecated" : ""} ${blinking ? "is-blinking" : ""}`}
             data-row-id={rowId}
             title={`${op.method.toUpperCase()} ${op.path}${op.summary ? `\n${op.summary}` : ""}${op.secured ? "\nRequires authorization" : ""}`}
             onClick={() => onOpen(op.key, false)}
@@ -100,7 +104,7 @@ const EndpointItem = memo(function EndpointItem(props: ItemProps) {
                 <button
                     className="cf-run"
                     title={loading ? "Sending…" : "Send (Ctrl+Enter)"}
-                    disabled={loading}
+                    disabled={loading || cooling}
                     onClick={(e) => {
                         e.stopPropagation();
                         requestSend(op.key);
@@ -118,7 +122,7 @@ const EndpointItem = memo(function EndpointItem(props: ItemProps) {
                     actions.toggleFavorite(op.key);
                 }}
             >
-                {favorite ? "★" : "☆"}
+                <Star size={13} fill={favorite ? "currentColor" : "none"}/>
             </button>
         </div>
     );
@@ -243,6 +247,24 @@ export function Sidebar({spec, searchRef, onOpen}: Props) {
         listRef.current?.querySelector(`[data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({block: "nearest"});
     };
 
+    // "API changed": brings the first new (or else changed) endpoint into view and blinks all of them
+    const [blinking, setBlinking] = useState<ReadonlySet<string>>();
+    const revealChanges = () => {
+        if (!diff) return;
+        setQuery("");
+        setMethods([]);
+        setFavOnly(false);
+        if (collapsed.includes("changes")) actions.toggleCollapsed("changes");
+        setBlinking(new Set([...diff.added, ...diff.changed]));
+    };
+    useEffect(() => {
+        if (!blinking) return;
+        const [first] = blinking;
+        listRef.current?.querySelector(`[data-row-id="${CSS.escape(`changes|${first}`)}"]`)?.scrollIntoView({block: "center"});
+        const timer = setTimeout(() => setBlinking(undefined), BLINK_MS);
+        return () => clearTimeout(timer);
+    }, [blinking]);
+
     const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
         if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
@@ -358,7 +380,7 @@ export function Sidebar({spec, searchRef, onOpen}: Props) {
                                 {methodLabel(m)}
                             </button>
                         ))}
-                        <button className={`cf-filter is-fav ${favOnly ? "is-on" : ""}`} onClick={() => setFavOnly(!favOnly)} title="Only favorites">★</button>
+                        <button className={`cf-filter is-fav ${favOnly ? "is-on" : ""}`} onClick={() => setFavOnly(!favOnly)} title="Only favorites" aria-label="Only favorites"><Star size={11} fill="currentColor"/></button>
                     </div>
                     <span className="cf-flex"/>
                     <span className="cf-count">{matchCount === spec.operations.length ? matchCount : `${matchCount}/${spec.operations.length}`}</span>
@@ -378,10 +400,12 @@ export function Sidebar({spec, searchRef, onOpen}: Props) {
 
             {diff && (
                 <div className="cf-side-notice" title={diff.removed.length ? `Removed:\n${diff.removed.map((k) => k.replace(" ", " ")).join("\n")}` : undefined}>
-                    <span>API changed:</span>
-                    {diff.added.size > 0 && <span className="cf-badge is-new">{diff.added.size} new</span>}
-                    {diff.changed.size > 0 && <span className="cf-badge is-changed">{diff.changed.size} changed</span>}
-                    {diff.removed.length > 0 && <span className="cf-badge is-removed">{diff.removed.length} removed</span>}
+                    <button className="cf-side-notice-show" disabled={!diff.added.size && !diff.changed.size} onClick={revealChanges}>
+                        API changed:
+                        {diff.added.size > 0 && <span className="cf-badge is-new">{diff.added.size} new</span>}
+                        {diff.changed.size > 0 && <span className="cf-badge is-changed">{diff.changed.size} changed</span>}
+                        {diff.removed.length > 0 && <span className="cf-badge is-removed">{diff.removed.length} removed</span>}
+                    </button>
                     <span className="cf-flex"/>
                     <button className="cf-text-btn" onClick={acknowledgeSpecChanges}>Mark seen</button>
                 </div>
@@ -447,6 +471,7 @@ export function Sidebar({spec, searchRef, onOpen}: Props) {
                                     draggableFav={row.kind === "fav"}
                                     showSummary={listLabel === "summary"}
                                     badge={diff?.added.has(row.op.key) ? "new" : diff?.changed.has(row.op.key) ? "changed" : undefined}
+                                    blinking={!!blinking?.has(row.op.key)}
                                     pattern={pattern}
                                     onOpen={onOpen}
                                     onDragStart={onDragStart}

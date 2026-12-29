@@ -13,7 +13,7 @@ export function TabItem({ value, icon, label }: TabItemProps) {
             value={value}
             className="relative flex-col rounded-none px-3 py-1.5 text-xs after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:after:bg-primary"
         >
-            {React.cloneElement(icon as React.ReactElement, { className: "mb-1 opacity-60" })}
+            {React.cloneElement(icon as React.ReactElement, { className: "mb-1 opacity-80" })}
             {label}
         </TabsTrigger>
     );

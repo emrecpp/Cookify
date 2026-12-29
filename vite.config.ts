@@ -75,6 +75,8 @@ export default defineConfig(({ mode, command }) => {
             // Vite's preload helper adds <link rel="modulepreload" href="/assets/…"> to the document. In a content
             // script that document is the web page, so the links would point at the page's own server.
             modulePreload: false,
+            // Not named in the manifest, so the plugin doesn't find it by itself (see src/lib/offline.ts).
+            rollupOptions: {input: {offline: "offline.html"}},
         },
 
         resolve: {

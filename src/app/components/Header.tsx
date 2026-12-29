@@ -141,7 +141,7 @@ export function Header() {
                             <div className="mt-0.5 flex max-w-[260px]">
                                 <button
                                     type="button"
-                                    className="flex min-w-0 items-center gap-1 rounded-l-full rounded-r-none border border-border bg-muted/50 py-0.5 pl-1.5 pr-1 text-[11px] font-medium leading-tight text-muted-foreground hover:border-ring/40 hover:bg-accent hover:text-foreground focus-visible:z-10 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                                    className="flex min-w-0 items-center gap-1 rounded-l-full rounded-r-none border border-border bg-muted/50 py-0.5 pl-1.5 pr-1 text-[11px] font-medium leading-tight text-muted-foreground hover:border-ring/40 hover:bg-accent hover:text-foreground focus-visible:z-10 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70"
                                     disabled={!isGoogleDriveConfigured || googleDriveSync.isSyncing}
                                     onClick={() => void connectGoogleDrive()}
                                     title={isGoogleDriveConfigured
@@ -170,7 +170,7 @@ export function Header() {
                                     <DropdownMenuTrigger asChild>
                                         <button
                                             type="button"
-                                            className="shrink-0 rounded-l-none rounded-r-full border border-l-0 border-border bg-muted/50 px-1 py-0.5 text-muted-foreground hover:border-ring/40 hover:bg-accent hover:text-foreground focus-visible:z-10 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                                            className="shrink-0 rounded-l-none rounded-r-full border border-l-0 border-border bg-muted/50 px-1 py-0.5 text-muted-foreground hover:border-ring/40 hover:bg-accent hover:text-foreground focus-visible:z-10 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-70"
                                             disabled={googleDriveSync.isSyncing}
                                             aria-label="Choose Google account"
                                         >

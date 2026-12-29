@@ -1,6 +1,7 @@
 import {
     ConflictResolution,
     CookieData,
+    DEFAULT_SETTINGS,
     Settings,
     SwaggerData,
     SyncConflict,
@@ -48,7 +49,7 @@ export function normalizeSnapshot(snapshot: Partial<SyncSnapshot>): SyncSnapshot
         cookies: (snapshot.cookies || []).map((item) => normalizeCookie(item, timestamp)),
         swaggers: (snapshot.swaggers || []).map((item) => normalizeSwagger(item, timestamp)),
         settings: {
-            applyOnClick: snapshot.settings?.applyOnClick ?? false,
+            applyOnClick: snapshot.settings?.applyOnClick ?? DEFAULT_SETTINGS.applyOnClick,
             projects: [...new Set(snapshot.settings?.projects || [])],
             activeProject: typeof snapshot.settings?.activeProject === "string"
                 ? snapshot.settings.activeProject

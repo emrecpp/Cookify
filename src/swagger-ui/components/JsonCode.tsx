@@ -1,4 +1,4 @@
-import {forwardRef, KeyboardEvent, ReactNode, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState} from "react";
+import {FocusEvent, forwardRef, KeyboardEvent, ReactNode, RefObject, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState} from "react";
 import {defaultKeymap, history, historyKeymap, indentWithTab} from "@codemirror/commands";
 import {json} from "@codemirror/lang-json";
 import {bracketMatching, foldGutter, foldKeymap, syntaxHighlighting, unfoldAll} from "@codemirror/language";
@@ -34,7 +34,9 @@ import {
 import {notify, prefsStore, resetCodeFont, setCodeFont} from "../state";
 import {useStore} from "../store";
 import {copyText} from "../clipboard";
-import {openMenu} from "./Menu";
+import {formatJson} from "../pretty";
+import {onceReleased} from "../view-root";
+import {openMenu, toggleMenu} from "./Menu";
 import type {SchemaLookups} from "../openapi";
 
 export interface JsonCodeHandle {
@@ -75,6 +77,22 @@ interface Props {
     schema?: SchemaLookups;
 }
 
+/** `text` formatted as JSON, or null when there is nothing to do: it is not valid JSON, or formatted already. */
+function reformatted(text: string): string | null {
+    try {
+        const formatted = formatJson(text);
+        return formatted === text ? null : formatted;
+    } catch {
+        return null;
+    }
+}
+
+/** Formats the whole document when it is valid JSON (one undo step). */
+function formatDocument(view: EditorView) {
+    const formatted = reformatted(view.state.doc.toString());
+    if (formatted !== null) view.dispatch({changes: {from: 0, to: view.state.doc.length, insert: formatted}, userEvent: "input.format"});
+}
+
 /** Pasting that leaves the whole document as valid JSON pretty-prints it (one undo step); anything else pastes as is. */
 function formatOnPaste(language: () => string): Extension {
     return EditorView.domEventHandlers({
@@ -83,14 +101,8 @@ function formatOnPaste(language: () => string): Extension {
             if (language() !== "json" || !text || view.state.selection.ranges.length > 1) return false;
             const {from, to} = view.state.selection.main;
             const doc = view.state.doc;
-            const next = doc.sliceString(0, from) + text + doc.sliceString(to);
-            let formatted: string;
-            try {
-                formatted = JSON.stringify(JSON.parse(next), null, 2);
-            } catch {
-                return false;
-            }
-            if (formatted === next) return false;
+            const formatted = reformatted(doc.sliceString(0, from) + text + doc.sliceString(to));
+            if (formatted === null) return false;
             event.preventDefault();
             view.dispatch({
                 changes: {from: 0, to: doc.length, insert: formatted},
@@ -120,9 +132,9 @@ function customValue(text: string, choices: unknown[]): unknown {
  * The list of an enum's values, in the menu of the rest of the app (arrow keys, Enter, Esc), opened on the current
  * value; below them a box for a value outside the list (typing while the list is open goes there).
  */
-const enumMenu: EnumMenu = (at, choices, current, pick, from) => {
+const enumMenu: EnumMenu = (at, choices, current, pick, from, button) => {
     const listed = choices.some((c) => sameValue(c, current));
-    openMenu({
+    const menu = {
         x: at.x,
         y: at.y,
         startAtActive: true,
@@ -139,7 +151,9 @@ const enumMenu: EnumMenu = (at, choices, current, pick, from) => {
                 onSelect: () => undefined,
             },
         ],
-    }, from);
+    };
+    if (button) toggleMenu(menu, button);
+    else openMenu(menu, from);
 };
 
 /** The schema questions the editor asks; stable for its lifetime (each asks the latest `schema` prop). */
@@ -327,6 +341,22 @@ export const JsonCode = forwardRef<JsonCodeHandle, Props>(function JsonCode(prop
         view.dispatch({effects: setMarkedLines.of(lines)});
     }, [marks, value]);
 
+    // ---- an edited body is formatted when the focus leaves it
+    const cancelFormat = useRef<() => void>();
+    useEffect(() => () => cancelFormat.current?.(), []);
+
+    const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+        const next = e.relatedTarget;
+        // still being edited: in the find bar, picking an enum value, or in another window for a moment
+        const stays = e.currentTarget.contains(next) || !!next?.closest(".cf-menu") || !document.hasFocus();
+        if (readOnly || language !== "json" || stays) return;
+        cancelFormat.current?.();
+        cancelFormat.current = onceReleased(() => {
+            const view = viewRef.current;
+            if (view && !view.hasFocus) formatDocument(view);
+        });
+    };
+
     const onSearchKey = (e: KeyboardEvent<HTMLInputElement>) => {
         if (e.key === "Enter") {
             e.preventDefault();
@@ -343,7 +373,7 @@ export const JsonCode = forwardRef<JsonCodeHandle, Props>(function JsonCode(prop
     } as React.CSSProperties;
 
     return (
-        <div className={`cf-jc ${invalid ? "is-invalid" : ""} ${maxHeight ? "is-bounded" : ""} ${fill ? "is-fill" : ""} ${readOnly ? "is-readonly" : ""} ${error ? "is-error" : ""}`} style={style}>
+        <div className={`cf-jc ${invalid ? "is-invalid" : ""} ${maxHeight ? "is-bounded" : ""} ${fill ? "is-fill" : ""} ${readOnly ? "is-readonly" : ""} ${error ? "is-error" : ""}`} style={style} onBlur={onBlur}>
             {searchOpen && (
                 <div className="cf-jc-search">
                     <Search size={13} className="cf-jc-search-icon"/>
@@ -419,3 +449,24 @@ export const JsonCode = forwardRef<JsonCodeHandle, Props>(function JsonCode(prop
         </div>
     );
 });
+
+/** Collapse, Expand and Find of a code box with `externalTools`, for the row above it. */
+export function CodeTools({code, foldable = true}: { code: RefObject<JsonCodeHandle>; foldable?: boolean }) {
+    return (
+        <>
+            {foldable && (
+                <>
+                    <button className="cf-text-btn" title="Fold the deepest open level; click again to fold more" onClick={() => code.current?.collapseStep()}>
+                        <IconLabel icon={<ChevronsDownUp size={13}/>}>Collapse</IconLabel>
+                    </button>
+                    <button className="cf-text-btn" title="Unfold everything" onClick={() => code.current?.expandAll()}>
+                        <IconLabel icon={<ChevronsUpDown size={13}/>}>Expand</IconLabel>
+                    </button>
+                </>
+            )}
+            <button className="cf-text-btn" title="Find (Ctrl+F)" onClick={() => code.current?.openSearch()}>
+                <IconLabel icon={<Search size={13}/>}>Find</IconLabel>
+            </button>
+        </>
+    );
+}

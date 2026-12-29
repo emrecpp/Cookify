@@ -19,6 +19,13 @@ export function rememberLogin(spec: ParsedSpec, opKey: string, bodyText: string 
     return login;
 }
 
+/** Clears the token and the remembered login: with it, auto re-login would sign straight back in. */
+export function signOut() {
+    actions.setToken("");
+    actions.setLogin(undefined);
+    notify("Signed out", "info");
+}
+
 let pending: Promise<string | null> | null = null;
 
 /** Replays the remembered login request and applies the new token. Concurrent calls share one request. */

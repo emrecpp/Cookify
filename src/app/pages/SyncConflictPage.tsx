@@ -111,7 +111,7 @@ function DiffValue({ parts, side, changed, multiline }: {
                 <span className={cn(
                     "w-3 shrink-0 select-none font-mono",
                     !changed && "invisible",
-                    side === "local" ? "text-red-600" : "text-green-700",
+                    side === "local" ? "text-red-600 dark:text-red-400" : "text-green-700 dark:text-green-400",
                 )}>{side === "local" ? "−" : "+"}</span>
                 <pre className={cn(
                     "min-w-0 flex-1 whitespace-pre-wrap break-all font-sans",
@@ -250,7 +250,7 @@ export function SyncConflictPage() {
                         <Save /> {googleDriveSync.isSyncing ? "Saving…" : "Save selected versions"}
                     </Button>
                 </div>
-                {googleDriveSync.error && <div className="border-t bg-red-50 px-6 py-2 text-center text-sm text-red-700">{googleDriveSync.error}</div>}
+                {googleDriveSync.error && <div className="border-t bg-red-50 px-6 py-2 text-center text-sm text-red-700 dark:bg-red-950 dark:text-red-200">{googleDriveSync.error}</div>}
             </header>
 
             <div className="mx-auto max-w-[1500px] space-y-6 p-6">

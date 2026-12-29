@@ -37,7 +37,7 @@ export function cookieDetails(cookie: CookieData, tab: Pick<TabInfo, "url" | "do
 function appliedToast(tab: chrome.tabs.Tab) {
     toast.success((t) => (
         <div className="flex flex-col items-center justify-center gap-1">
-            <p className="text-gray-800">Cookie applied successfully!</p>
+            <p>Cookie applied successfully!</p>
             <Button
                 onClick={() => {
                     if (tab.id !== undefined) void chrome.tabs.reload(tab.id);
@@ -46,7 +46,7 @@ function appliedToast(tab: chrome.tabs.Tab) {
                 }}
                 className="text-sm h-8"
             >
-                <RefreshCw className="w-4 h-4 animate-spin duration-1500"/>
+                <RefreshCw className="w-4 h-4"/>
                 Refresh the page
             </Button>
         </div>

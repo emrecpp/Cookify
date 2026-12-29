@@ -1,5 +1,6 @@
 import {describe, expect, it} from "vitest";
-import {cloudState, contentEqual, fromStorage, mergeSwaggerUi, toCloud} from "./cloud-data";
+import {cloudState, contentEqual, fromStorage, mergeSwaggerUi, toCloud, isEmpty} from "./cloud-data";
+import {normalizeSnapshot} from "./sync";
 import {stableJson as stable} from "./values";
 import {SwaggerUiData, SyncSnapshot} from "@/types/types";
 
@@ -113,5 +114,13 @@ describe("storage and secrets", () => {
         expect(Object.keys(toCloud(snapshot).swaggerUi!.states)).toEqual(["project:r"]);
         const merged = mergeSwaggerUi(snapshot.swaggerUi, toCloud(snapshot).swaggerUi, snapshot.swaggerUi)!;
         expect(Object.keys(merged.states)).toContain("http://other/openapi.json");
+    });
+});
+
+describe("isEmpty", () => {
+    it("is a new install, whatever its preferences: the cloud copy is taken over as it is", () => {
+        expect(normalizeSnapshot({}).settings.applyOnClick).toBe(true);
+        expect(isEmpty(normalizeSnapshot({}))).toBe(true);
+        expect(isEmpty(normalizeSnapshot({settings: {applyOnClick: false, projects: ["Shop"], activeProject: null}}))).toBe(false);
     });
 });

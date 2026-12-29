@@ -1,4 +1,5 @@
 import {originOf, stableJson} from "@/lib/values";
+import {pageLocation} from "./page";
 import {createStore} from "./store";
 import {DEFAULT_FONT_SIZE, DEFAULT_PALETTE, DEFAULT_RADIUS, fontSizeOf, FontSizeId, PaletteId, RadiusId} from "./palettes";
 
@@ -160,6 +161,8 @@ export interface SavedToken {
 export interface Session {
     responses: Record<string, SentResponse>;
     loading: Record<string, boolean>;
+    /** Endpoints sent within the last SEND_COOLDOWN_MS: Send waits, so an accidental second click doesn't send again. */
+    cooldown: Record<string, boolean>;
     files: Record<string, Record<string, File[]>>;
     savedTokens: SavedToken[];
     projects: string[];
@@ -254,6 +257,7 @@ export const prefsStore = createStore<Prefs>(DEFAULT_PREFS);
 export const sessionStore = createStore<Session>({
     responses: {},
     loading: {},
+    cooldown: {},
     files: {},
     savedTokens: [],
     projects: [],
@@ -368,7 +372,7 @@ let legacyKeyOfPage = "";
  * The state key of a page that is not part of a saved API. A document served from another origin is keyed
  * by the page's origin too: another site that loads the same document must not get this page's token.
  */
-export function pageStateKey(specUrl: string, pageOrigin = location.origin): string {
+export function pageStateKey(specUrl: string, pageOrigin = pageLocation().origin): string {
     let specOrigin = "";
     try {
         specOrigin = new URL(specUrl).origin;
@@ -397,7 +401,7 @@ function publishTokens() {
 
 /** Allows (or stops allowing) this origin to list the popup's saved tokens. */
 export async function setTokenSiteAccess(allow: boolean): Promise<void> {
-    const origin = location.origin;
+    const origin = pageLocation().origin;
     const sites = (await storageGet<string[]>(TOKEN_SITES_KEY)) ?? [];
     await storageSet({[TOKEN_SITES_KEY]: allow ? [...new Set([...sites, origin])] : sites.filter((site) => site !== origin)});
     if (tokenAccess === "api" || tokenAccess === "local") return;
@@ -507,7 +511,7 @@ function enterEnv(state: ApiState, envId: string, fallback: Partial<Live> = {}):
  */
 function adoptLegacy(legacy: ApiState, envId: string): { state: ApiState; others: Environment[] } {
     const records = legacy.envs.map((e) => (e.id === legacy.activeEnv ? {...e, baseUrl: legacy.baseUrl, token: legacy.token, tokenLabel: legacy.tokenLabel, login: legacy.login} : e));
-    const mine = records.find((e) => originOf(e.baseUrl) === location.origin);
+    const mine = records.find((e) => originOf(e.baseUrl) === pageLocation().origin);
     const others = records.filter((e) => e !== mine && originOf(e.baseUrl));
     const page: Environment = mine
         ? {...mine, id: envId, baseUrl: undefined}
@@ -556,7 +560,7 @@ export async function initApiState(specUrl: string, page?: PageEnv): Promise<Env
     type PopupData = { swaggers?: SavedToken[]; settings?: { projects?: string[]; activeProject?: string | null } } | undefined;
     type Mirror = PopupTokens;
     const sites = (await storageGet<string[]>(TOKEN_SITES_KEY)) ?? [];
-    tokenAccess = page ? "api" : isLocalHost(location.hostname) ? "local" : sites.includes(location.origin) ? "site" : "ask";
+    tokenAccess = page ? "api" : isLocalHost(pageLocation().hostname) ? "local" : sites.includes(pageLocation().origin) ? "site" : "ask";
     const applyTokens = (value: Mirror) => {
         popupTokens = value;
         publishTokens();
@@ -604,6 +608,9 @@ export async function attachToApi(page: PageEnv, isNew: boolean): Promise<Enviro
 
 // ---------------------------------------------------------------------------
 // Actions
+
+/** How long Send stays disabled after a request, however fast the response is. */
+const SEND_COOLDOWN_MS = 500;
 
 const touch = (state: ApiState): ApiState => ({...state, updatedAt: new Date().toISOString()});
 
@@ -772,6 +779,11 @@ export const actions = {
     },
     setLoading(key: string, loading: boolean) {
         sessionStore.set((s) => ({...s, loading: {...s.loading, [key]: loading}}));
+    },
+    startCooldown(key: string) {
+        const set = (on: boolean) => sessionStore.set((s) => ({...s, cooldown: {...s.cooldown, [key]: on}}));
+        set(true);
+        setTimeout(() => set(false), SEND_COOLDOWN_MS);
     },
     setFiles(key: string, field: string, files: File[]) {
         sessionStore.set((s) => ({...s, files: {...s.files, [key]: {...s.files[key], [field]: files}}}));

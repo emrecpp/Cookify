@@ -1,7 +1,8 @@
 // Appearance of the view: color palette (each with a dark and a light variant), corner radius and text size.
 // "graphite" is the look defined in styles.css; the other palettes override its tokens (set as CSS variables on
 // .cf-root), the JSON colors of editors and viewers included. Every palette keeps the body of a 4xx / 5xx response
-// (--err-body) and errors (--err) reddish, tuned to sit well on its own background.
+// (--err-body) and errors (--err) reddish, tuned to sit well on its own background. Every text color of the dark
+// side has a contrast of at least 4.5:1 on the surfaces it is drawn on (checked in palettes.test.ts).
 import type {Theme} from "./state";
 
 export type PaletteId = "graphite" | "ocean" | "forest" | "plum" | "clay" | "dracula" | "nord" | "solarized" | "catppuccin";
@@ -23,7 +24,7 @@ export const DEFAULT_FONT_SIZE: FontSizeId = "md";
 
 /** The colors of graphite (from styles.css) that the menu swatches and the startup skeleton need. */
 const GRAPHITE: Record<Theme, Tokens> = {
-    dark: {bg: "#1d1e21", surface: "#25262a", bar: "#2c2d32", input: "#18191c", border: "#37393f", selected: "#2d4a6d", accent: "#4b8fdb", "j-key": "#9cdcfe", "j-str": "#ce9178"},
+    dark: {bg: "#1d1e21", surface: "#25262a", bar: "#2c2d32", input: "#18191c", border: "#37393f", selected: "#2d4a6d", accent: "#5a99de", "j-key": "#9cdcfe", "j-str": "#ce9178"},
     light: {bg: "#f2f2f2", surface: "#ffffff", bar: "#e9e9e9", input: "#ffffff", border: "#d2d2d2", selected: "#c6dcf2", accent: "#2a73c2", "j-key": "#0451a5", "j-str": "#a31515"},
 };
 
@@ -34,7 +35,7 @@ export const PALETTES: Palette[] = [
         label: "Ocean",
         dark: {
             bg: "#161b24", surface: "#1c2330", bar: "#222a39", hover: "#283244", selected: "#1f4f7a", "selected-text": "#ffffff", input: "#121722",
-            border: "#2c3647", "border-strong": "#3a4659", text: "#dde3ec", strong: "#f0f4f9", muted: "#a7b1c2", faint: "#7f8a9d",
+            border: "#2c3647", "border-strong": "#3a4659", text: "#dde3ec", strong: "#f0f4f9", muted: "#a7b1c2", faint: "#8892a4",
             accent: "#3a9fd0", "accent-hover": "#55b0dc", err: "#ef7272", "err-body": "#f78c7c",
             "j-key": "#7fc8f8", "j-str": "#f0b27a", "j-num": "#9ad6a5", "j-bool": "#6fa8ff", "j-null": "#c79bf2", "j-punct": "#8d99ab",
             "t-class": "#5fd4c4", "t-prim": "#6fa8ff", choice: "#b8a2ff",
@@ -52,8 +53,8 @@ export const PALETTES: Palette[] = [
         label: "Forest",
         dark: {
             bg: "#1a1e1b", surface: "#212622", bar: "#283029", hover: "#2e372f", selected: "#2f5a3f", "selected-text": "#ffffff", input: "#151916",
-            border: "#333c35", "border-strong": "#435046", text: "#dfe5df", strong: "#f0f4f0", muted: "#aab5ab", faint: "#849086",
-            accent: "#3f9f6c", "accent-hover": "#52b47f", err: "#e57361", "err-body": "#ec9070",
+            border: "#333c35", "border-strong": "#435046", text: "#dfe5df", strong: "#f0f4f0", muted: "#aab5ab", faint: "#8e998f",
+            accent: "#42a872", "accent-hover": "#4fba81", err: "#e57563", "err-body": "#ec9070",
             "j-key": "#8fd0b0", "j-str": "#e6c07b", "j-num": "#b9d98c", "j-bool": "#7ab8d6", "j-null": "#d39bc4", "j-punct": "#97a397",
             "t-class": "#6cc9a3", "t-prim": "#7ab8d6", choice: "#c9a8e8",
         },
@@ -70,8 +71,8 @@ export const PALETTES: Palette[] = [
         label: "Plum",
         dark: {
             bg: "#1e1a24", surface: "#26212e", bar: "#2d2737", hover: "#342d40", selected: "#4f3a72", "selected-text": "#ffffff", input: "#18151d",
-            border: "#3a3346", "border-strong": "#4a4258", text: "#e5e0ec", strong: "#f4f0f9", muted: "#b3aac0", faint: "#8d8499",
-            accent: "#8e6bd8", "accent-hover": "#a183e2", err: "#ec6f86", "err-body": "#f2879b",
+            border: "#3a3346", "border-strong": "#4a4258", text: "#e5e0ec", strong: "#f4f0f9", muted: "#b3aac0", faint: "#968ea1",
+            accent: "#9f82de", "accent-hover": "#b29ae4", err: "#ec6f86", "err-body": "#f2879b",
             "j-key": "#c9b3ff", "j-str": "#f5a9c4", "j-num": "#a8e0c4", "j-bool": "#8fb4ff", "j-null": "#f0b37a", "j-punct": "#a39bb0",
             "t-class": "#e3a6ff", "t-prim": "#8fb4ff", choice: "#d9b8ff",
         },
@@ -89,8 +90,8 @@ export const PALETTES: Palette[] = [
         label: "Clay",
         dark: {
             bg: "#1f1e1c", surface: "#262624", bar: "#2c2b28", hover: "#33322e", selected: "#4a3a32", "selected-text": "#faf9f5", input: "#1a1917",
-            border: "#35342f", "border-strong": "#45433d", text: "#e8e6dc", strong: "#faf9f5", muted: "#b4b0a3", faint: "#8c887c",
-            accent: "#c96442", "accent-hover": "#d67756", err: "#e05d52", "err-body": "#e8776a",
+            border: "#35342f", "border-strong": "#45433d", text: "#e8e6dc", strong: "#faf9f5", muted: "#b4b0a3", faint: "#969287",
+            accent: "#d27d60", "accent-hover": "#d99178", err: "#e47067", "err-body": "#e8776a",
             "j-key": "#e0b58a", "j-str": "#b5c48f", "j-num": "#8fb8d6", "j-bool": "#d98a6a", "j-null": "#c49ac4", "j-punct": "#9a968a",
             "t-class": "#d6a35c", "t-prim": "#d98a6a", choice: "#c9a0dc",
         },
@@ -102,14 +103,15 @@ export const PALETTES: Palette[] = [
             "t-class": "#8a6a1f", "t-prim": "#a04535", choice: "#7d4f8a",
         },
     },
-    // Popular editor color schemes (their published palettes; the light side of Dracula is its "Alucard").
+    // Popular editor color schemes (their published palettes, with dark side texts lightened where they were hard to
+    // read; the light side of Dracula is its "Alucard").
     {
         id: "dracula",
         label: "Dracula",
         dark: {
             bg: "#21222c", surface: "#282a36", bar: "#2f3241", hover: "#363949", selected: "#44475a", "selected-text": "#f8f8f2", input: "#1e1f29",
-            border: "#343746", "border-strong": "#44475a", text: "#f8f8f2", strong: "#ffffff", muted: "#b6b9c9", faint: "#7a86b6",
-            accent: "#8b6fd6", "accent-hover": "#9d84de", err: "#ff5555", "err-body": "#ff6e6e",
+            border: "#343746", "border-strong": "#44475a", text: "#f8f8f2", strong: "#ffffff", muted: "#b6b9c9", faint: "#909ac2",
+            accent: "#a58fdf", "accent-hover": "#b8a7e6", err: "#ff6b6b", "err-body": "#ff6e6e",
             "j-key": "#8be9fd", "j-str": "#f1fa8c", "j-num": "#bd93f9", "j-bool": "#ff79c6", "j-null": "#ffb86c", "j-punct": "#9ea8c7",
             "t-class": "#50fa7b", "t-prim": "#ff79c6", choice: "#ffb86c",
         },
@@ -126,10 +128,10 @@ export const PALETTES: Palette[] = [
         label: "Nord",
         dark: {
             bg: "#2e3440", surface: "#353c4a", bar: "#3b4252", hover: "#434c5e", selected: "#435a7a", "selected-text": "#eceff4", input: "#272c36",
-            border: "#3b4252", "border-strong": "#4c566a", text: "#d8dee9", strong: "#eceff4", muted: "#aeb7c6", faint: "#7b879c",
-            accent: "#5e81ac", "accent-hover": "#6d90bb", err: "#bf616a", "err-body": "#d0777f",
-            "j-key": "#88c0d0", "j-str": "#a3be8c", "j-num": "#b48ead", "j-bool": "#81a1c1", "j-null": "#d08770", "j-punct": "#8f9bb0",
-            "t-class": "#8fbcbb", "t-prim": "#81a1c1", choice: "#b48ead",
+            border: "#3b4252", "border-strong": "#4c566a", text: "#d8dee9", strong: "#eceff4", muted: "#bac2ce", faint: "#a7afbd",
+            accent: "#88c0d0", "accent-hover": "#9dcbd9", err: "#eb9aa1", "err-body": "#ea9a93",
+            "j-key": "#88c0d0", "j-str": "#a3be8c", "j-num": "#c4a7bf", "j-bool": "#98b2cc", "j-null": "#dba290", "j-punct": "#a6afc0",
+            "t-class": "#8fbcbb", "t-prim": "#98b2cc", choice: "#c4a7bf",
         },
         light: {
             bg: "#e5e9f0", surface: "#eceff4", bar: "#dfe4ec", hover: "#d8dee9", selected: "#c5d4e6", "selected-text": "#2e3440", input: "#f4f6f9",
@@ -144,10 +146,10 @@ export const PALETTES: Palette[] = [
         label: "Solarized",
         dark: {
             bg: "#002b36", surface: "#073642", bar: "#0a3d4a", hover: "#0e4553", selected: "#155366", "selected-text": "#fdf6e3", input: "#00232c",
-            border: "#0d4250", "border-strong": "#2b5866", text: "#93a1a1", strong: "#eee8d5", muted: "#839496", faint: "#657b83",
-            accent: "#268bd2", "accent-hover": "#3b9ad9", err: "#dc322f", "err-body": "#ef6b4b",
-            "j-key": "#268bd2", "j-str": "#2aa198", "j-num": "#d33682", "j-bool": "#859900", "j-null": "#cb4b16", "j-punct": "#657b83",
-            "t-class": "#b58900", "t-prim": "#859900", choice: "#6c71c4",
+            border: "#0d4250", "border-strong": "#2b5866", text: "#c1c9c9", strong: "#eee8d5", muted: "#aab5b7", faint: "#92a5ab",
+            accent: "#58a9e1", "accent-hover": "#72b6e6", err: "#ea8583", "err-body": "#f18267",
+            "j-key": "#58a9e1", "j-str": "#2fb3a9", "j-num": "#e483b2", "j-bool": "#95ab00", "j-null": "#ed855a", "j-punct": "#92a5ab",
+            "t-class": "#cb9a00", "t-prim": "#95ab00", choice: "#999dd6",
         },
         light: {
             bg: "#eee8d5", surface: "#fdf6e3", bar: "#f5efdc", hover: "#ebe4cf", selected: "#cfe0e8", "selected-text": "#073642", input: "#fffbee",
@@ -162,8 +164,8 @@ export const PALETTES: Palette[] = [
         label: "Catppuccin",
         dark: {
             bg: "#181825", surface: "#1e1e2e", bar: "#242437", hover: "#313244", selected: "#45475a", "selected-text": "#cdd6f4", input: "#11111b",
-            border: "#313244", "border-strong": "#45475a", text: "#cdd6f4", strong: "#e6ebff", muted: "#a6adc8", faint: "#7f849c",
-            accent: "#6c7fd8", "accent-hover": "#7d8fe0", err: "#f38ba8", "err-body": "#f38ba8",
+            border: "#313244", "border-strong": "#45475a", text: "#cdd6f4", strong: "#e6ebff", muted: "#a6adc8", faint: "#878ca2",
+            accent: "#7789db", "accent-hover": "#8f9ee1", err: "#f38ba8", "err-body": "#f38ba8",
             "j-key": "#89b4fa", "j-str": "#a6e3a1", "j-num": "#fab387", "j-bool": "#cba6f7", "j-null": "#f5c2e7", "j-punct": "#9399b2",
             "t-class": "#94e2d5", "t-prim": "#cba6f7", choice: "#f9e2af",
         },

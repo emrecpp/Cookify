@@ -31,3 +31,17 @@ export function listenEverywhere<K extends keyof WindowEventMap>(type: K, handle
         shadow?.removeEventListener(type, inner, capture);
     };
 }
+
+/**
+ * Runs `action` once the mouse button or key being pressed is released. For changes that move the layout in answer to
+ * a press: done on the press itself they would slide the pressed button away, and its click would be lost.
+ */
+export function onceReleased(action: () => void): () => void {
+    const run = () => {
+        cancel();
+        action();
+    };
+    const offs = [listenEverywhere("mouseup", run), listenEverywhere("keyup", run)];
+    const cancel = () => offs.forEach((off) => off());
+    return cancel;
+}

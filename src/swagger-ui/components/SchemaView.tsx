@@ -39,14 +39,16 @@ function SchemaRow({spec, name, prop, required, depth, seen}: {
     const enumValues = Array.isArray(resolved.enum) ? resolved.enum : undefined;
     return (
         <>
-            <div className="cf-schema-row" style={{paddingLeft: 8 + depth * 16}}>
+            <div className="cf-schema-row">
                 <button
                     className={`cf-schema-name ${expandable ? "is-expandable" : ""}`}
+                    style={{paddingLeft: depth * 16}}
                     onClick={() => expandable && setOpen(!open)}
+                    aria-expanded={expandable ? open : undefined}
                     tabIndex={expandable ? 0 : -1}
                 >
                     {expandable && <ChevronRight size={12} className={`cf-chevron ${open ? "is-open" : ""}`}/>}
-                    <span>{name}</span>
+                    <span>{name}{primaryType(resolved) === "array" && <span className="t-punct" title="list">[]</span>}</span>
                     {required && <span className="cf-required" title="required">*</span>}
                 </button>
                 <span className="cf-schema-type"><TypeText label={typeLabel(spec, prop)}/>{recursive ? " ↻" : ""}</span>
@@ -74,15 +76,12 @@ function SchemaFields({spec, schema, depth = 0, seen = []}: Props) {
 
 export function SchemaView({spec, schema}: Props) {
     const nested = nestedSchema(spec, schema);
-    if (!nested) {
-        return <div className="cf-schema"><div className="cf-schema-row"><span className="cf-schema-type"><TypeText label={typeLabel(spec, schema)}/></span></div></div>;
-    }
     const ref = refOf(schema);
+    const label = <TypeText label={typeLabel(spec, schema)}/>;
+    if (!nested) return <div className="cf-schema"><div className="cf-schema-row"><span className="cf-schema-type">{label}</span></div></div>;
     return (
         <div className="cf-schema">
-            <div className="cf-schema-head">
-                <span><TypeText label={typeLabel(spec, schema)}/></span>
-            </div>
+            <div className="cf-schema-head">{label}</div>
             <SchemaFields spec={spec} schema={nested} seen={ref ? [ref] : []}/>
         </div>
     );

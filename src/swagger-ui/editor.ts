@@ -25,13 +25,15 @@ export const editorTheme = EditorView.theme({
     ".cm-content": {padding: "4px 0", caretColor: "var(--strong)"},
     ".cm-line": {padding: "0 8px 0 4px"},
     ".cm-gutters": {backgroundColor: "var(--input)", color: "var(--faint)", border: "none", borderRight: "1px solid var(--border)"},
-    ".cm-lineNumbers .cm-gutterElement": {padding: "0 6px 0 8px", minWidth: "28px", fontSize: "calc(var(--cf-code-font, 14px) - 1px)"},
+    // room for three digits, so the code starts at the same place in short and long bodies
+    ".cm-lineNumbers .cm-gutterElement": {padding: "0 6px 0 8px", minWidth: "calc(3ch + 14px)", fontSize: "calc(var(--cf-code-font, 14px) - 1px)"},
     ".cm-foldGutter .cm-gutterElement": {width: "14px", textAlign: "center", color: "var(--muted)", cursor: "pointer"},
     ".cm-foldGutter .cm-gutterElement:hover": {color: "var(--strong)"},
     ".cm-activeLine": {backgroundColor: "transparent"},
     ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection": {backgroundColor: "color-mix(in srgb, var(--accent) 35%, transparent) !important"},
     ".cm-cursor": {borderLeftColor: "var(--strong)"},
-    ".cm-matchingBracket": {backgroundColor: "color-mix(in srgb, var(--accent) 30%, transparent)", outline: "none"},
+    ".cm-matchingBracket": {backgroundColor: "color-mix(in srgb, var(--accent) 24%, transparent)", outline: "none"},
+    ".cm-matchingBracket, .cm-matchingBracket *": {color: "var(--strong)"},
     ".cm-selectionMatch": {backgroundColor: "color-mix(in srgb, var(--fav) 22%, transparent)"},
     ".cm-searchMatch": {backgroundColor: "color-mix(in srgb, var(--fav) 30%, transparent)", outline: "1px solid color-mix(in srgb, var(--fav) 60%, transparent)"},
     ".cm-searchMatch-selected": {backgroundColor: "color-mix(in srgb, var(--fav) 70%, transparent)", color: "#111"},
@@ -638,9 +640,10 @@ const PROBLEM_HOVER_MS = 2000;
 
 /**
  * Opens the list of an enum's values at a point on screen; `pick` puts one in the field. The list also takes a
- * value that is not in it (typed into it), handed to `pick` as well. `from` is the editor (the list goes next to it).
+ * value that is not in it (typed into it), handed to `pick` as well. `from` is the editor (the list goes next to it),
+ * `button` the enum's button when that was clicked (another click on it closes the list).
  */
-export type EnumMenu = (at: { x: number; y: number }, choices: unknown[], current: unknown, pick: (value: unknown) => void, from: Element) => void;
+export type EnumMenu = (at: { x: number; y: number }, choices: unknown[], current: unknown, pick: (value: unknown) => void, from: Element, button?: Element) => void;
 
 const CHEVRON_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>';
 
@@ -724,7 +727,7 @@ export function enumPicker(choices: EnumChoices, menu: EnumMenu): Extension {
             if (view.state.sliceDoc(target.from, target.to) !== original) return;   // edited while the list was open
             setEnumValue(view, target, value);
             view.focus();
-        }, view.dom);
+        }, view.dom, anchor);
     };
     const openFromButton = (view: EditorView, button: HTMLElement) => {
         const pos = view.posAtDOM(button);

@@ -1,11 +1,11 @@
-import {ArrowDown, ArrowUp, ChevronDown, ChevronUp} from "lucide-react";
+import {ArrowDown, ArrowUp, ChevronDown, ChevronUp, FlaskConical, Globe, Laptop} from "lucide-react";
 import {useEffect, useMemo, useState} from "react";
-import {ApiEnv, apisActions, apisStore, currentDocsUrl, envsFromRecords, findEnv, hostOf, newEnv, normalizeDocsUrl, openDocs, renameForKind, SavedApi, shortUrl, suggestName, switchApi} from "../apis";
+import {ApiEnv, apisActions, apisStore, currentDocsUrl, envsFromRecords, findEnv, hostOf, newEnv, normalizeDocsUrl, openDocs, renameForKind, SavedApi, shortUrl, suggestName} from "../apis";
 import {useSpec} from "../context";
 import {actions, apiStore, attachToApi, EnvKind, KIND_LABEL, KIND_SHORT, newId, notify} from "../state";
 import {createStore, useStore} from "../store";
 import {askText} from "./Dialogs";
-import {MenuItem, MenuLink, openMenu, updateMenu} from "./Menu";
+import {MenuItem, toggleDropdown, updateMenu} from "./Menu";
 
 // ---------------------------------------------------------------------------
 // Dialog state
@@ -33,21 +33,26 @@ export function usePage() {
 
 const KINDS = Object.keys(KIND_LABEL) as EnvKind[];
 
+const KIND_ICON = {local: Laptop, staging: FlaskConical, production: Globe} satisfies Record<EnvKind, unknown>;
+
+/** The type of an environment at a glance, in the color of its badge in the header. */
+function EnvIcon({kind}: { kind: EnvKind }) {
+    const Icon = KIND_ICON[kind];
+    return <Icon size={14} className={`cf-env-icon is-${kind}`} aria-hidden/>;
+}
+
+/** An environment in a menu; choosing it opens its page. */
+const envItem = (env: ApiEnv, currentId?: string): MenuItem => ({
+    label: env.name,
+    icon: <EnvIcon kind={env.kind}/>,
+    hint: hostOf(env.docsUrl),
+    active: env.id === currentId,
+    onSelect: () => void openDocs(env.docsUrl),
+});
+
 /** Name of a new environment: its type, plus the host when the API already has one of that type. */
 function envName(api: SavedApi | undefined, kind: EnvKind, docsUrl: string) {
     return api?.envs.some((e) => e.kind === kind) ? `${KIND_LABEL[kind]} (${hostOf(docsUrl)})` : KIND_LABEL[kind];
-}
-
-/**
- * The environments of an API as links in the API menu ("Dev · Prod"): one click opens that environment.
- * Types that occur more than once are numbered (Prod 1, Prod 2).
- */
-function envLinks(api: SavedApi, currentEnvId?: string): MenuLink[] {
-    return api.envs.map((env) => {
-        const same = api.envs.filter((e) => e.kind === env.kind);
-        const label = same.length > 1 ? `${KIND_SHORT[env.kind]} ${same.indexOf(env) + 1}` : KIND_SHORT[env.kind];
-        return {label, title: `${api.name} · ${env.name} (${hostOf(env.docsUrl)})`, active: env.id === currentEnvId, onClick: () => void openDocs(env.docsUrl)};
-    });
 }
 
 /** First environment type the API does not have yet (Development for a new API). */
@@ -98,6 +103,7 @@ async function changeServer(current: string) {
 export function ApiSwitcher() {
     const {spec} = useSpec();
     const page = usePage();
+    /** Every API as a heading with its environments below: only an environment opens, so it is always clear which one. */
     const menuItems = (): MenuItem[] => {
         const apis = apisStore.get().apis;
         const move = (id: string, by: number) => {
@@ -105,17 +111,16 @@ export function ApiSwitcher() {
             updateMenu(menuItems());
         };
         return [
-            ...apis.map((api, index) => ({
+            ...apis.flatMap((api, index): MenuItem[] => [{
+                heading: true,
                 prefix: `${index + 1})`,
                 label: api.name,
                 active: api.id === page?.api.id,
-                links: envLinks(api, page?.env.id),
-                onSelect: () => switchApi(api),
                 side: apis.length > 1 ? [
                     {icon: <ArrowUp size={13}/>, title: "Move up", disabled: index === 0, onClick: () => move(api.id, -1)},
                     {icon: <ArrowDown size={13}/>, title: "Move down", disabled: index === apis.length - 1, onClick: () => move(api.id, 1)},
                 ] : undefined,
-            })),
+            }, ...api.envs.map((env) => ({...envItem(env, page?.env.id), indent: true}))]),
             ...(!page ? [{label: "Save this API…", separator: apis.length > 0, onSelect: openSaveApi}] : []),
             {label: "Add API…", separator: !!page && apis.length > 0, onSelect: openAddApi},
             ...(apis.length ? [{label: "Manage APIs…", onSelect: openApiManager}] : []),
@@ -128,10 +133,7 @@ export function ApiSwitcher() {
                 className="cf-api-switch"
                 title={`${page?.api.name ?? spec.title}
 Switch between your APIs, or add a new one`}
-                onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    openMenu({x: rect.left, y: rect.bottom + 2, items: menuItems()}, e.currentTarget);
-                }}
+                onClick={(e) => toggleDropdown(menuItems(), e.currentTarget, "left")}
             >
                 <span className="cf-title-text">{page?.api.name ?? spec.title}</span>
                 <span className="cf-env-caret">▾</span>
@@ -154,31 +156,21 @@ export function EnvSwitcher() {
         ...(overridden ? [{label: "Use the documented server", hint: hostOf(spec.servers[0]), onSelect: () => actions.setBaseUrl("")}] : []),
     ];
     const env = page?.env;
+    const menuItems = (): MenuItem[] => (page
+        ? [
+            ...page.api.envs.map((item) => envItem(item, env?.id)),
+            {label: "Add environment…", separator: true, onSelect: () => show({kind: "tree", apiId: page.api.id, add: "env"})},
+            {label: "Manage environments…", onSelect: () => show({kind: "tree", apiId: page.api.id})},
+            ...serverItems,
+        ]
+        : [{label: "Save this API to set up environments…", onSelect: openSaveApi}, ...serverItems]);
     return (
         <span className="cf-field">
             <span className="cf-base-label">Environment</span>
             <button
                 className={`cf-env ${env ? `is-${env.kind}` : "is-none"}`}
                 title={`Requests go to ${baseUrl}`}
-                onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    openMenu({
-                        x: rect.left,
-                        y: rect.bottom + 2,
-                        items: page
-                            ? [
-                                ...page.api.envs.map((item) => ({
-                                    label: `${item.id === env?.id ? "● " : "   "}${item.name}`,
-                                    hint: hostOf(item.docsUrl),
-                                    onSelect: () => void openDocs(item.docsUrl),
-                                })),
-                                {label: "Add environment…", separator: true, onSelect: () => show({kind: "tree", apiId: page.api.id, add: "env"})},
-                                {label: "Manage environments…", onSelect: () => show({kind: "tree", apiId: page.api.id})},
-                                ...serverItems,
-                            ]
-                            : [{label: "Save this API to set up environments…", onSelect: openSaveApi}, ...serverItems],
-                    }, e.currentTarget);
-                }}
+                onClick={(e) => toggleDropdown(menuItems(), e.currentTarget, "left")}
             >
                 {env && <span className="cf-env-kind">{KIND_SHORT[env.kind]}</span>}
                 {env && env.name !== KIND_LABEL[env.kind] && <span className="cf-env-name">{env.name}</span>}
@@ -197,6 +189,7 @@ function KindPicker({value, onChange}: { value: EnvKind; onChange: (kind: EnvKin
         <span className="cf-seg is-env" role="radiogroup" aria-label="Environment">
             {KINDS.map((kind) => (
                 <button key={kind} role="radio" aria-checked={value === kind} className={`${value === kind ? "is-on" : ""} is-${kind}`} onClick={() => onChange(kind)}>
+                    <EnvIcon kind={kind}/>
                     {KIND_LABEL[kind]}
                 </button>
             ))}

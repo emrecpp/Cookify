@@ -1,14 +1,15 @@
 import {useMemo, useRef, useState} from "react";
-import {ChevronsDownUp, ChevronsUpDown, CircleAlert, CircleCheck, Copy, CornerUpRight, Search, ServerCrash, WifiOff, X} from "lucide-react";
-import {actions, notify, SentResponse} from "../state";
+import {CircleAlert, CircleCheck, Copy, CornerUpRight, KeyRound, ServerCrash, WifiOff, X} from "lucide-react";
+import {actions, apiStore, notify, SentResponse} from "../state";
+import {useStore} from "../store";
 import {useSpec} from "../context";
 import {prettyBody} from "../pretty";
 import {documentedResponse, ResponseInfo, schemaLookups} from "../openapi";
-import {authProblem, findTokenInResponse, formatBytes, tokenInfo} from "../request";
+import {findTokenInResponse, formatBytes, tokenInfo} from "../request";
 import {rememberLogin} from "../session";
-import {AuthQuickPick} from "./AuthDialog";
 import {copyText} from "../clipboard";
-import {IconLabel, JsonCode, JsonCodeHandle} from "./JsonCode";
+import {SECONDS_STEP, timeAgo, useTick} from "../time";
+import {CodeTools, IconLabel, JsonCode, JsonCodeHandle} from "./JsonCode";
 import {useDelayed, WaitingResponse} from "./SnakeLoader";
 
 export function statusClass(status: number): string {
@@ -24,10 +25,40 @@ export function StatusIcon({status, size = 15}: { status: number; size?: number 
     return <Icon size={size} strokeWidth={2.25} className="cf-status-icon"/>;
 }
 
+/** When the response arrived: "29 Dec 2026, 13:05:12 (05 sec ago)", kept current while it is on screen. */
+function ReceivedAt({at}: { at: number }) {
+    const age = Date.now() - at;
+    useTick(age < 60_000 ? SECONDS_STEP * 1000 : 30_000);
+    const date = new Date(at);
+    const text = `${date.toLocaleString([], {dateStyle: "medium", timeStyle: "medium"})} (${timeAgo(age)})`;
+    return <time className="cf-metric" dateTime={date.toISOString()} title={`Arrived ${text}`}>{text}</time>;
+}
+
+/** Below a login response: signs in with the token it contains. */
+function FoundToken({opKey, bodyText, token}: { opKey: string; bodyText?: string; token: string }) {
+    const {spec} = useSpec();
+    const inUse = useStore(apiStore, (s) => s.token === token);
+    const {name, expiry} = tokenInfo(token);
+    const apply = () => {
+        const login = rememberLogin(spec, opKey, bodyText, token);
+        actions.setToken(token, login?.label ?? name);
+        notify(login ? "Signed in. This login is remembered and replayed when the token expires." : "Token applied to secured endpoints", "ok");
+    };
+    return (
+        <div className="cf-found-token">
+            {inUse ? <CircleCheck size={16}/> : <KeyRound size={16}/>}
+            <b>{inUse ? "Signed in with this token" : "This response has a token"}</b>
+            <span className="cf-found-token-who">{[name !== "token" && name, expiry].filter(Boolean).join(" · ")}</span>
+            <span className="cf-flex"/>
+            {!inUse && <button className="cf-btn" title="Use the token from this response for all secured endpoints" onClick={apply}>Use token</button>}
+        </div>
+    );
+}
+
 const SNAKE_DELAY = 250;
 
-export function ResponseView({opKey, response, responses, loading, onRetry}: {
-    opKey: string; response: SentResponse; responses: ResponseInfo[]; loading?: boolean; onRetry: (token: string) => void;
+export function ResponseView({opKey, response, responses, loading}: {
+    opKey: string; response: SentResponse; responses: ResponseInfo[]; loading?: boolean;
 }) {
     const {spec} = useSpec();
     // the response documented for this status, so its fields show their types like the request body's
@@ -37,7 +68,6 @@ export function ResponseView({opKey, response, responses, loading, onRetry}: {
     const pretty = useMemo(() => prettyBody(response.bodyText ?? "", response.contentType), [response.bodyText, response.contentType]);
     const token = useMemo(() => findTokenInResponse(response.bodyText), [response.bodyText]);
     const isImage = /^image\//i.test(response.contentType);
-    const problem = useMemo(() => authProblem(response.status, response.bodyText), [response.status, response.bodyText]);
     // A slow request swaps the old body for the snake, so the previous answer is not mistaken for the new one.
     const waiting = useDelayed(!!loading, SNAKE_DELAY);
     if (waiting) return <WaitingResponse waited={SNAKE_DELAY}/>;
@@ -51,17 +81,9 @@ export function ResponseView({opKey, response, responses, loading, onRetry}: {
                 </span>
                 <span className="cf-metric">{response.ms} ms</span>
                 <span className="cf-metric">{formatBytes(response.size)}</span>
+                <ReceivedAt at={response.at + response.ms}/>
                 {loading && <span className="cf-metric">Sending…</span>}
                 <span className="cf-flex"/>
-                {token && (
-                    <button className="cf-btn is-accent" title="Use the token from this response for all secured endpoints" onClick={() => {
-                        const login = rememberLogin(spec, opKey, response.bodyText, token);
-                        actions.setToken(token, login?.label ?? tokenInfo(token).name);
-                        notify(login ? "Signed in. This login is remembered and replayed when the token expires." : "Token applied to secured endpoints", "ok");
-                    }}>
-                        Use token
-                    </button>
-                )}
                 {response.bodyText !== undefined && (
                     <button className="cf-text-btn" title="Copy the response body" onClick={async () => {
                         if (await copyText(response.bodyText ?? "")) notify("Response copied", "ok");
@@ -73,30 +95,13 @@ export function ResponseView({opKey, response, responses, loading, onRetry}: {
                     <IconLabel icon={<X size={13}/>}>Clear</IconLabel>
                 </button>
             </div>
-            {problem && <AuthQuickPick reason={problem} onRetry={onRetry}/>}
             <div className="cf-response-tools">
                 <div className="cf-seg">
                     <button className={tab === "body" ? "is-on" : ""} onClick={() => setTab("body")}>Body</button>
                     <button className={tab === "headers" ? "is-on" : ""} onClick={() => setTab("headers")}>Headers ({response.headers.length})</button>
                 </div>
                 <span className="cf-flex"/>
-                {tab === "body" && !response.error && !response.blobUrl && pretty.text && (
-                    <>
-                        {pretty.isJson && (
-                            <>
-                                <button className="cf-text-btn" title="Fold the deepest open level; click again to fold more" onClick={() => code.current?.collapseStep()}>
-                                    <IconLabel icon={<ChevronsDownUp size={13}/>}>Collapse</IconLabel>
-                                </button>
-                                <button className="cf-text-btn" title="Unfold everything" onClick={() => code.current?.expandAll()}>
-                                    <IconLabel icon={<ChevronsUpDown size={13}/>}>Expand</IconLabel>
-                                </button>
-                            </>
-                        )}
-                        <button className="cf-text-btn" title="Find in the response (Ctrl+F)" onClick={() => code.current?.openSearch()}>
-                            <IconLabel icon={<Search size={13}/>}>Find</IconLabel>
-                        </button>
-                    </>
-                )}
+                {tab === "body" && !response.error && !response.blobUrl && pretty.text && <CodeTools code={code} foldable={pretty.isJson}/>}
             </div>
             {response.error && <div className="cf-error">{response.error}</div>}
             {tab === "body" && !response.error && (
@@ -127,6 +132,7 @@ export function ResponseView({opKey, response, responses, loading, onRetry}: {
                     ))}
                 </div>
             )}
+            {token && <FoundToken opKey={opKey} bodyText={response.bodyText} token={token}/>}
         </div>
     );
 }

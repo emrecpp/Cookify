@@ -1,3 +1,5 @@
+import {ExportDialog} from "@/app/components/backup/ExportDialog";
+import {ImportDialog} from "@/app/components/backup/ImportDialog";
 import {GoogleDriveIcon} from "@/app/components/sync/GoogleDriveIcon";
 import {Button} from "@/components/ui/button";
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
@@ -12,9 +14,10 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Switch} from "@/components/ui/switch";
 import {PageView, useGlobalContext} from "@/context/global-context";
-import {applyImport, buildExport, ImportedFile, parseImport, summarize} from "@/lib/backup";
-import {isEncryptedBackup, openBackup, packBackup} from "@/lib/backup-file";
+import {applyImport, BackupData, ImportedFile, ImportMode, parseImport, readExport} from "@/lib/backup";
+import {isEncryptedBackup, openBackup} from "@/lib/backup-file";
 import {lastSignInText} from "@/lib/google-drive";
+import {ImportPlan, planImport} from "@/lib/import-plan";
 import {getSwaggerUiPrefs, setSwaggerUiEnabled} from "@/lib/swagger-bridge";
 import {cn} from "@/lib/utils";
 import {FormEvent, ReactNode, useEffect, useState} from "react";
@@ -162,70 +165,8 @@ function GoogleDriveSection() {
                     Google OAuth is not configured in this build. Set <code>VITE_GOOGLE_OAUTH_CLIENT_ID</code> before building Cookify.
                 </p>
             )}
-            {sync.error && <p className="px-1 pt-1 text-xs text-destructive dark:text-red-300">{sync.error}</p>}
+            {sync.error && <p className="px-1 pt-1 text-xs text-destructive">{sync.error}</p>}
         </div>
-    );
-}
-
-function ExportDialog({onClose}: { onClose: () => void }) {
-    const [password, setPassword] = useState("");
-    const [repeat, setRepeat] = useState("");
-    const [busy, setBusy] = useState(false);
-    const mismatch = !!password && password !== repeat;
-
-    const handleSubmit = async (event: FormEvent) => {
-        event.preventDefault();
-        if (mismatch || busy) return;
-        setBusy(true);
-        try {
-            const blob = new Blob([await packBackup(await buildExport(), password)], {type: "application/octet-stream"});
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = `cookify-export-${new Date().toISOString().slice(0, 10)}.cookify`;
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-            onClose();
-        } catch (error) {
-            toast.error(`Export failed: ${(error as Error).message}`);
-            setBusy(false);
-        }
-    };
-
-    return (
-        <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="max-w-md">
-                <DialogHeader>
-                    <DialogTitle>Export Cookify data</DialogTitle>
-                    <DialogDescription>Everything goes into one compressed file, including tokens, cookie values and saved logins.</DialogDescription>
-                </DialogHeader>
-                <form id="export-form" className="space-y-3" onSubmit={(event) => void handleSubmit(event)}>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="export-password">Password (optional)</Label>
-                        <Input id="export-password" type="password" autoComplete="new-password" autoFocus value={password}
-                               placeholder="Leave empty for no password" onChange={(event) => setPassword(event.target.value)}/>
-                    </div>
-                    {password && (
-                        <div className="space-y-1.5">
-                            <Label htmlFor="export-password-repeat">Repeat password</Label>
-                            <Input id="export-password-repeat" type="password" autoComplete="new-password" value={repeat}
-                                   onChange={(event) => setRepeat(event.target.value)}/>
-                        </div>
-                    )}
-                    <p className={cn("text-xs", repeat && mismatch ? "text-destructive dark:text-red-300" : "text-muted-foreground")}>
-                        {repeat && mismatch
-                            ? "The passwords don't match."
-                            : password
-                                ? "The file will be encrypted. If you forget the password, it can't be opened."
-                                : "Without a password, anyone who has this file can read your tokens and cookies."}
-                    </p>
-                </form>
-                <DialogFooter className="gap-2">
-                    <Button variant="outline" onClick={onClose}>Cancel</Button>
-                    <Button type="submit" form="export-form" disabled={mismatch || busy}>{busy ? "Exporting…" : "Export"}</Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
     );
 }
 
@@ -262,7 +203,7 @@ function UnlockDialog({file, onUnlock, onClose}: {
                     <Label htmlFor="import-password">Password</Label>
                     <Input id="import-password" type="password" autoComplete="off" autoFocus value={password}
                            aria-invalid={!!error} onChange={(event) => setPassword(event.target.value)}/>
-                    {error && <p className="text-xs text-destructive dark:text-red-300">{error}</p>}
+                    {error && <p className="text-xs text-destructive">{error}</p>}
                 </form>
                 <DialogFooter className="gap-2">
                     <Button variant="outline" onClick={onClose}>Cancel</Button>
@@ -275,9 +216,22 @@ function UnlockDialog({file, onUnlock, onClose}: {
 
 function BackupSection() {
     const {setCurrentView} = useGlobalContext();
-    const [exporting, setExporting] = useState(false);
+    const [exporting, setExporting] = useState<BackupData | null>(null);
     const [locked, setLocked] = useState<Uint8Array | null>(null);
-    const [importing, setImporting] = useState<ImportedFile | null>(null);
+    const [importing, setImporting] = useState<{ file: ImportedFile; plan: ImportPlan } | null>(null);
+
+    const handleExport = async () => {
+        try {
+            setExporting(await readExport());
+        } catch (error) {
+            toast.error(`Export failed: ${(error as Error).message}`);
+        }
+    };
+
+    const openImport = async (text: string) => {
+        const file = parseImport(text);
+        setImporting({file, plan: planImport(await readExport(), file)});
+    };
 
     const handleImport = () => {
         const input = document.createElement('input');
@@ -289,7 +243,7 @@ function BackupSection() {
             try {
                 const bytes = new Uint8Array(await file.arrayBuffer());
                 if (isEncryptedBackup(bytes)) setLocked(bytes);
-                else setImporting(parseImport(await openBackup(bytes)));
+                else await openImport(await openBackup(bytes));
             } catch (error) {
                 toast.error((error as Error).message);
             }
@@ -297,19 +251,18 @@ function BackupSection() {
         input.click();
     };
 
-    const handleUnlock = (text: string) => {
+    const handleUnlock = async (text: string) => {
         setLocked(null);
         try {
-            setImporting(parseImport(text));
+            await openImport(text);
         } catch (error) {
             toast.error((error as Error).message);
         }
     };
 
-    const confirmImport = async (mode: "merge" | "replace") => {
-        if (!importing) return;
+    const confirmImport = async (data: BackupData, mode: ImportMode) => {
         try {
-            await applyImport(importing, mode);
+            await applyImport(data, mode);
             toast.success(mode === "merge" ? 'Data merged' : 'Data replaced');
             setImporting(null);
             setCurrentView(PageView.LIST_COOKIES);
@@ -318,40 +271,17 @@ function BackupSection() {
         }
     };
 
-    const counts = importing ? summarize(importing.snapshot) : null;
-
     return (
         <>
             <GroupLabel>Backup</GroupLabel>
             <div className="grid grid-cols-2 gap-2 px-1 pb-1">
-                <ActionTile icon={Download} title="Export" description="Save your data to a file" onClick={() => setExporting(true)}/>
+                <ActionTile icon={Download} title="Export" description="Save your data to a file" onClick={() => void handleExport()}/>
                 <ActionTile icon={Upload} title="Import" description="Merge or restore from a file" onClick={handleImport}/>
             </div>
 
-            {exporting && <ExportDialog onClose={() => setExporting(false)}/>}
-            {locked && <UnlockDialog file={locked} onUnlock={handleUnlock} onClose={() => setLocked(null)}/>}
-
-            <Dialog open={!!importing} onOpenChange={(open) => !open && setImporting(null)}>
-                <DialogContent className="max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>Import Cookify data</DialogTitle>
-                        <DialogDescription>
-                            {counts && `${counts.cookies} cookies, ${counts.tokens} tokens, ${counts.apis} Swagger APIs`}
-                            {importing && !importing.snapshot.swaggerUi && " · no Swagger view data (older file)"}
-                        </DialogDescription>
-                    </DialogHeader>
-                    <div className="space-y-2 text-sm">
-                        <p><span className="font-medium">Merge</span> adds what the file has; where both have the same item, {importing?.hasSecrets === false ? "yours is kept (the file has no tokens)" : "the file's version wins"}.</p>
-                        <p><span className="font-medium">Replace</span> drops your current data and uses the file's.</p>
-                        {importing?.hasSecrets === false && <p className="text-muted-foreground">This file was exported without tokens, cookie values and saved logins.</p>}
-                    </div>
-                    <DialogFooter className="gap-2">
-                        <Button variant="outline" onClick={() => setImporting(null)}>Cancel</Button>
-                        <Button variant="destructive" onClick={() => void confirmImport("replace")}>Replace</Button>
-                        <Button onClick={() => void confirmImport("merge")}>Merge</Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            {exporting && <ExportDialog data={exporting} onClose={() => setExporting(null)}/>}
+            {locked && <UnlockDialog file={locked} onUnlock={(text) => void handleUnlock(text)} onClose={() => setLocked(null)}/>}
+            {importing && <ImportDialog {...importing} onImport={(data, mode) => void confirmImport(data, mode)} onClose={() => setImporting(null)}/>}
         </>
     );
 }

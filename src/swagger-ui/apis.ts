@@ -6,6 +6,7 @@
 import {EnvKind, Environment, flushApiState, guessKind, KIND_LABEL, KIND_SHORT, newId, notify, removeApiStates, storageGet, storageSet} from "./state";
 import {proxyFetch} from "@/lib/proxy";
 import {originOf} from "@/lib/values";
+import {pageLocation} from "./page";
 import {createStore} from "./store";
 
 export const APIS_KEY = "cookifySwaggerApis";
@@ -36,7 +37,7 @@ export interface ApisState {
 export const apisStore = createStore<ApisState>({apis: []});
 
 /** Identity of the current docs page; matches the spec cache key, so a switch renders from cache. */
-export const currentDocsUrl = () => location.origin + location.pathname.replace(/\/+$/, "");
+export const currentDocsUrl = () => pageLocation().origin + pageLocation().pathname.replace(/\/+$/, "");
 
 export function hostOf(url: string) {
     try {

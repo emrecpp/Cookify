@@ -5,9 +5,11 @@
 //   <script> tags, which manifest content scripts built by crxjs (dynamic import loaders) can't guarantee.
 // - Proxies requests from the Swagger UI content script so that cross-origin API servers work
 //   without CORS restrictions (the extension has host permissions for all urls; see lib/proxy.ts).
+// - Offers the Cookify view when the server of a docs page is down (lib/offline.ts).
 
 import {isSyncedKey} from "@/lib/cloud-data";
 import {PUSH_ALARM, resolveConflicts, runSync, schedulePush, SYNC_RUN_KEY, SyncMessage} from "@/lib/cloud-sync";
+import {forgetOffer, offerOfflineView} from "@/lib/offline";
 import {serveProxyRequests} from "@/lib/proxy";
 
 const GUARD_ID = "cookify-swagger-guard";
@@ -35,6 +37,7 @@ chrome.runtime.onStartup.addListener(() => void registerSwaggerGuard());
 void registerSwaggerGuard();
 
 serveProxyRequests();
+offerOfflineView();
 
 // ---------------------------------------------------------------------------
 // Google Drive sync
@@ -69,6 +72,7 @@ const fromExtensionPage = (sender: chrome.runtime.MessageSender) => sender.id ==
 chrome.runtime.onMessage.addListener((message: SyncMessage, sender, sendResponse) => {
     if (sender.id !== chrome.runtime.id) return false;
     if (message?.type === "cookify:sync") {
+        if (sender.tab?.id !== undefined && !fromExtensionPage(sender)) void forgetOffer(sender.tab.id);
         runSync({reason: "pull", force: message.force}).then(() => sendResponse({ok: true}), (error) => sendResponse({ok: false, error: String(error)}));
         return true;
     }

@@ -1,5 +1,5 @@
 import {describe, expect, it} from "vitest";
-import {authProblem, decodeJwt, tokenInfo} from "./request";
+import {authProblem, decodeJwt, tokenInfo, tokenNames} from "./request";
 
 const jwt = (payload: object) => `x.${btoa(JSON.stringify(payload)).replace(/=+$/, "")}.y`;
 
@@ -100,5 +100,17 @@ describe("decodeJwt", () => {
         expect(decodeJwt("x.%%%.y")).toBeNull();
         expect(decodeJwt(`x.${btoa("[1,2]")}.y`)).toBeNull();
         expect(decodeJwt(`x.${btoa("ÿþ")}.y`)).toBeNull();
+    });
+});
+
+describe("tokenNames", () => {
+    it("shows the alias and the owner, without saying the same twice", () => {
+        expect(tokenNames("a@b.c", "01 | Admin")).toEqual({alias: "01 | Admin", owner: "a@b.c"});
+        expect(tokenNames("a@b.c", "19 | A@b.c")).toEqual({alias: "19 | A@b.c"});
+        expect(tokenNames("Proxmox", "Proxmox")).toEqual({alias: "Proxmox"});
+    });
+    it("knows the labels that are no aliases", () => {
+        expect(tokenNames("a@b.c", "Custom")).toEqual({alias: "a@b.c"});
+        expect(tokenNames("a@b.c")).toEqual({alias: "a@b.c"});
     });
 });

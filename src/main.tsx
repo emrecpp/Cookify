@@ -10,6 +10,6 @@ initTheme();
 createRoot(document.getElementById('root')!).render(
     <GlobalContextProvider>
         <App />
-        <Toaster />
+        <Toaster toastOptions={{className: "border", style: {background: "hsl(var(--popover))", color: "hsl(var(--popover-foreground))"}}}/>
     </GlobalContextProvider>
 )

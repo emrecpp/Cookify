@@ -29,7 +29,7 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-    applyOnClick: false,
+    applyOnClick: true,
     projects: [],
     activeProject: null
 }

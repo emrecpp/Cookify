@@ -1,7 +1,7 @@
 import {KeyboardEvent, useEffect, useMemo, useRef, useState} from "react";
 import {useSpec} from "../context";
 import {buildRequest, defaultDraft} from "../request";
-import {acknowledgeSpecChanges, relogin, specDiffStore} from "../session";
+import {acknowledgeSpecChanges, relogin, signOut, specDiffStore} from "../session";
 import {downloadText, postmanCollection, SNIPPETS} from "../snippets";
 import {actions, apiStore, notify, prefsStore, sessionStore, updatePrefs} from "../state";
 import {createStore, useStore} from "../store";
@@ -30,12 +30,12 @@ interface Item {
 }
 
 /** Ctrl+P: endpoints, open tabs, environments and commands in one keyboard driven list. */
-export function Palette({onClassic}: { onClassic: () => void }) {
+export function Palette({onClassic}: { onClassic?: () => void }) {
     const open = useStore(paletteStore, (s) => s.open);
     return open ? <PaletteBody onClassic={onClassic}/> : null;
 }
 
-function PaletteBody({onClassic}: { onClassic: () => void }) {
+function PaletteBody({onClassic}: { onClassic?: () => void }) {
     const {spec, baseUrl} = useSpec();
     const [query, setQuery] = useState("");
     const [cursor, setCursor] = useState(0);
@@ -83,7 +83,10 @@ function PaletteBody({onClassic}: { onClassic: () => void }) {
 
         cmd("Switch token…", () => openAuthDialog());
         if (state.login) cmd("Sign in again (re-login)", () => void relogin(spec), "Replays the remembered login request");
-        if (state.token) cmd("Log out", () => actions.setToken(""), undefined, true);
+        if (state.token) cmd("Copy token", async () => {
+            if (await copyText(state.token)) notify("Token copied", "ok");
+        });
+        if (state.token) cmd("Log out", signOut, undefined, true);
         const {apis} = apisStore.get();
         const page = findEnv(apis, currentDocsUrl());
         for (const env of page?.api.envs ?? []) {
@@ -91,7 +94,12 @@ function PaletteBody({onClassic}: { onClassic: () => void }) {
         }
         cmd("Manage environments…", openEnvManager);
         for (const api of apis) {
-            if (api.id !== page?.api.id) list.push({id: `api:${api.id}`, group: "API", label: `Switch to ${api.name}`, detail: api.envs.map((e) => hostOf(e.docsUrl)).join(" · "), run: () => switchApi(api)});
+            if (api.id === page?.api.id) continue;
+            if (api.envs.length < 2) {
+                list.push({id: `api:${api.id}`, group: "API", label: `Switch to ${api.name}`, detail: api.envs.map((e) => hostOf(e.docsUrl)).join(), run: () => switchApi(api)});
+                continue;
+            }
+            for (const env of api.envs) list.push({id: `api:${api.id}:${env.id}`, group: "API", label: `Switch to ${api.name} · ${env.name}`, detail: hostOf(env.docsUrl), run: () => void openDocs(env.docsUrl)});
         }
         if (!page) cmd("Save this API…", openSaveApi);
         cmd("Add API…", openAddApi, "APIs and environments table");
@@ -106,7 +114,7 @@ function PaletteBody({onClassic}: { onClassic: () => void }) {
         cmd("Collapse all groups", () => actions.setCollapsed(spec.groups.map((g) => `tag:${g.tag}`)));
         cmd("Expand all groups", () => actions.setCollapsed([]));
         cmd("Clear recent", () => actions.clearHistory());
-        cmd("Open classic Swagger UI", onClassic);
+        if (onClassic) cmd("Open classic Swagger UI", onClassic);
 
         for (const op of spec.operations) {
             list.push({id: `op:${op.key}`, group: "Endpoint", label: op.path, detail: op.summary, method: op.method, run: () => actions.openTab(op.key, true)});

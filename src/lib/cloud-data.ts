@@ -260,10 +260,11 @@ export function mergeAll(local: SyncSnapshot, cloud: SyncSnapshot, base?: SyncSn
     return {popup, swaggerUi: mergeSwaggerUi(local.swaggerUi, cloud.swaggerUi, base?.swaggerUi)};
 }
 
+/** Nothing saved yet. Preferences don't count: they are set on every new install. */
 export function isEmpty(snapshot: SyncSnapshot): boolean {
     const ui = snapshot.swaggerUi;
     return !snapshot.cookies.length && !snapshot.swaggers.length && !snapshot.settings.projects.length
-        && !snapshot.settings.activeProject && !snapshot.settings.applyOnClick
+        && !snapshot.settings.activeProject
         && !ui?.apis?.apis.length && !Object.keys(ui?.states ?? {}).length;
 }
 

@@ -1,7 +1,6 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import {ReactNode, useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {RefreshCw} from "lucide-react";
 import {AuthDialog} from "./components/AuthDialog";
-import {AuthMenu} from "./components/AuthMenu";
 import {ApiDialogsHost, ApiSwitcher, EnvSwitcher, usePage} from "./components/ApiSwitcher";
 import {DialogHost} from "./components/Dialogs";
 import {MenuHost} from "./components/Menu";
@@ -11,6 +10,7 @@ import {openPalette, Palette} from "./components/Palette";
 import {detectSpecChanges} from "./session";
 import {EndpointView} from "./components/EndpointView";
 import {Sidebar} from "./components/Sidebar";
+import {SessionButton} from "./components/SessionButton";
 import {clamp, trackDrag} from "./components/Splitter";
 import {TabBar} from "./components/TabBar";
 import {SpecContext} from "./context";
@@ -33,7 +33,10 @@ const EXTENSION_VERSION: string = (() => {
 interface Props {
     spec: ParsedSpec;
     specUrl: string;
-    onClassic: () => void;
+    /** Shows the original Swagger UI; not on the offline page, which has none. */
+    onClassic?: () => void;
+    /** Shown below the header. */
+    notice?: ReactNode;
     /** Fetch the OpenAPI document again (new / changed endpoints) without reloading the page. */
     onReload: () => Promise<void>;
 }
@@ -64,7 +67,7 @@ function useResizer(initial: number) {
     return {width, onMouseDown};
 }
 
-export function App({spec, specUrl, onClassic, onReload}: Props) {
+export function App({spec, specUrl, onClassic, onReload, notice}: Props) {
     const [reloading, setReloading] = useState(false);
     // a page whose Content-Security-Policy blocks data: images gets the letter instead
     const [logoShown, setLogoShown] = useState(true);
@@ -172,11 +175,13 @@ export function App({spec, specUrl, onClassic, onReload}: Props) {
                         {spec.servers.map((s) => <option key={s} value={s}/>)}
                     </datalist>
                     <span className="cf-flex"/>
+                    {/* before the buttons: it grows to the left, so they stay in place whoever is signed in */}
+                    <SessionButton required={!!activeOp?.secured}/>
                     <button className="cf-btn cf-palette-btn" onClick={openPalette} title="Command palette">Commands <kbd>Ctrl+P</kbd></button>
-                    <AuthMenu/>
                     <AppearanceMenu/>
-                    <button className="cf-btn" onClick={onClassic} title="Show the original Swagger UI">Classic view</button>
+                    {onClassic && <button className="cf-btn" onClick={onClassic} title="Show the original Swagger UI">Classic view</button>}
                 </header>
+                {notice}
 
                 <div className="cf-body">
                     <div className="cf-side-wrap" style={{width: resizer.width}}>
